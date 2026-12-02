@@ -11,16 +11,16 @@
 
 [Why](#why-panelist) · [How it works](#how-it-works) · [Features](#features) · [Screenshots](#screenshots) · [Install](#install) · [Usage](#usage) · [Related projects](#related-projects)
 
-![panelist in action: an untidy figure is put into a layout grid, a second grid is attached below for an image panel, a legend is moved off the data, a journal text style is applied, and both grids are squeezed to their panels](assets/walkthrough.gif)
+![panelist in action: an untidy figure is put into a layout grid, a second grid is attached below for an image panel, a legend is moved off the data, a journal text style is applied, and both grids are squeezed to their panels](https://raw.githubusercontent.com/costantinoai/panelist/main/assets/walkthrough.gif)
 
 <table>
   <tr>
     <td width="50%">
-      <img src="assets/video_journal.gif" alt="An arrow and a text box are drawn, a plot is cropped, and the page is set to Nature's single column: the grid is rearranged into one column"><br>
+      <img src="https://raw.githubusercontent.com/costantinoai/panelist/main/assets/video_journal.gif" alt="An arrow and a text box are drawn, a plot is cropped, and the page is set to Nature's single column: the grid is rearranged into one column"><br>
       <sub><b>Annotate, crop, fit a journal's column:</b> an arrow and a text box, a crop, then Nature's 89 mm page, explained and previewed first.</sub>
     </td>
     <td width="50%">
-      <img src="assets/video_look.gif" alt="The figure is despined and recoloured, one panel gets its own colours, and the script is rerun on new data with the same layout"><br>
+      <img src="https://raw.githubusercontent.com/costantinoai/panelist/main/assets/video_look.gif" alt="The figure is despined and recoloured, one panel gets its own colours, and the script is rerun on new data with the same layout"><br>
       <sub><b>The figure's look:</b> despine, a palette, lines and ticks, one panel's own colours; then new data, the same layout and look.</sub>
     </td>
   </tr>
@@ -122,31 +122,31 @@ Everything below is stored in the layout file. Your script is never edited, and 
 <table>
   <tr>
     <td width="50%">
-      <img src="assets/editor.png" alt="The panelist editor on a four-panel figure"><br>
+      <img src="https://raw.githubusercontent.com/costantinoai/panelist/main/assets/editor.png" alt="The panelist editor on a four-panel figure"><br>
       <sub><b>The editor:</b> layers on the left, the figure on its millimetre page, the inspector on the right.</sub>
     </td>
     <td width="50%">
-      <img src="assets/text_styles.png" alt="The Text styles panel with the Nature preset"><br>
+      <img src="https://raw.githubusercontent.com/costantinoai/panelist/main/assets/text_styles.png" alt="The Text styles panel with the Nature preset"><br>
       <sub><b>Text styles</b> (Alt+3): a journal preset, then any size, weight or font by kind of text.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%">
-      <img src="assets/journal_width.png" alt="Changing the page to Nature's single column: the change explained and previewed"><br>
+      <img src="https://raw.githubusercontent.com/costantinoai/panelist/main/assets/journal_width.png" alt="Changing the page to Nature's single column: the change explained and previewed"><br>
       <sub><b>A journal's column width</b> in one click: what will change is explained and previewed before anything moves.</sub>
     </td>
     <td width="50%">
-      <img src="assets/crop.png" alt="A plot cropped like a photo, with its crop marks"><br>
+      <img src="https://raw.githubusercontent.com/costantinoai/panelist/main/assets/crop.png" alt="A plot cropped like a photo, with its crop marks"><br>
       <sub><b>Crop</b> (C): drag a plot's edge in; the plot gets smaller at the same data scale.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%">
-      <img src="assets/look_picker.png" alt="The palette picker: matplotlib and seaborn palettes grouped by kind"><br>
+      <img src="https://raw.githubusercontent.com/costantinoai/panelist/main/assets/look_picker.png" alt="The palette picker: matplotlib and seaborn palettes grouped by kind"><br>
       <sub><b>Palettes</b> from matplotlib and seaborn, grouped by kind, reversed if you like, or your own colours.</sub>
     </td>
     <td width="50%">
-      <img src="assets/palette.png" alt="The command palette"><br>
+      <img src="https://raw.githubusercontent.com/costantinoai/panelist/main/assets/palette.png" alt="The command palette"><br>
       <sub><b>Ctrl+K</b> opens the command palette, with every command and every panel by name.</sub>
     </td>
   </tr>
@@ -300,7 +300,7 @@ Build the editor, then either install it (`cd editor && npm run package`, then `
 
 </details>
 
-The layout format, every command and how to extend panelist are documented in [AGENTS.md](AGENTS.md). Working with an AI agent? Point it at that file: it says how to install panelist, where a figure's files are saved, and how to lay out a figure step by step from a terminal.
+The layout format, every command and how to extend panelist are documented in [AGENTS.md](https://github.com/costantinoai/panelist/blob/main/AGENTS.md). Working with an AI agent? Point it at that file: it says how to install panelist, where a figure's files are saved, and how to lay out a figure step by step from a terminal.
 
 ## Related projects
 
@@ -325,4 +325,4 @@ The layout format, every command and how to extend panelist are documented in [A
 
 ## Citing and license
 
-If you use panelist in a publication, GitHub's *Cite this repository* button gives the reference from [`CITATION.cff`](CITATION.cff). panelist is released under the [MIT License](LICENSE).
+If you use panelist in a publication, GitHub's *Cite this repository* button gives the reference from [`CITATION.cff`](https://github.com/costantinoai/panelist/blob/main/CITATION.cff). panelist is released under the [MIT License](https://github.com/costantinoai/panelist/blob/main/LICENSE).

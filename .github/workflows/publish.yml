@@ -1,0 +1,99 @@
+# Publish to PyPI when a version tag is pushed.
+#
+# To release:
+#   1. Set the version in pyproject.toml and commit it.
+#   2. Tag that commit:   git tag -a v0.1.0 -m "v0.1.0"
+#   3. Push the tag:      git push origin v0.1.0
+# This workflow then builds the editor's canvas, builds the sdist and the wheel, checks that the
+# wheel carries the canvas, publishes to PyPI and creates a GitHub Release from the tag.
+#
+# It uses PyPI's Trusted Publisher (OIDC): no API token is stored anywhere. The publisher is
+# configured once on PyPI (owner costantinoai, repository panelist, workflow publish.yml,
+# environment pypi): https://pypi.org/manage/project/panelist/settings/publishing/
+
+name: Publish to PyPI
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    name: Build distribution
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      # A tag that does not name the version in pyproject.toml would publish under another number.
+      - name: Check that the tag is the package version
+        run: |
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME is not version $version"; exit 1; }
+
+      # The standalone editor's canvas is package data: it must be built before the Python package.
+      - name: Build the editor's canvas
+        working-directory: editor
+        run: npm ci && npm run build
+
+      - name: Build sdist and wheel
+        run: |
+          pip install build
+          python -m build
+
+      - name: Check that the wheel carries the canvas
+        run: |
+          python -m zipfile -l dist/*.whl > wheel_files.txt
+          grep -q "panelist/canvas_dist/canvas.js" wheel_files.txt
+          grep -q "panelist/canvas_dist/index.html" wheel_files.txt
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write # required for trusted publishing
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+  release:
+    name: Create GitHub Release
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # required to create releases
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Create GitHub Release
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$TAG_NAME" \
+            --title "$TAG_NAME" \
+            --generate-notes

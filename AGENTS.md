@@ -359,6 +359,8 @@ Developer tools: `pytest`, `ruff`, `black`; for the TypeScript checks and Pretti
 
 **Building what is released:** the wheel carries the canvas only when it was built first. In order: `npm ci && npm run build` in `editor/`; then the Python package from the repository root (`python -m build`: an sdist and a wheel in `dist/`), and check that the wheel lists `panelist/canvas_dist/canvas.js` and `index.html`; then `npm run package` in `editor/` for the `.vsix`.
 
+**Publishing to PyPI** is done by `.github/workflows/publish.yml` when a version tag is pushed: set `version` in `pyproject.toml`, commit, then `git tag -a v<version> -m "v<version>"` and `git push origin v<version>`. The workflow refuses a tag that is not the package version, builds the canvas and the package in the order above, checks the wheel for the canvas, publishes through PyPI's Trusted Publisher (no token is stored) and creates a GitHub Release. A version on PyPI can never be replaced: a fix is the next version.
+
 **The testbed** (`examples/testbed/`) is the figure every change is tested on. `testbed_figure.py` draws every kind of plot panelist lays out (labelled and unlabelled lines, bands and error bars, own and outside and figure legends, log, symlog and logit axes, a colorbar per plot and one per row, desaturated bars, a heatmap with bars sharing its x axis, twin axes, an inset, a 3D plot, a subfigure, texts in plot coordinates, suptitle, supylabel, a footnote, panel letters; constrained layout). Its layouts: `testbed.layout.json` (the starter), `testbed.full.layout.json` (panels a–h in one layout grid made in the editor, aligned top-left in their cells, panel i kept with its subfigure's title; every layout key and shape kind at least once; `tests/test_testbed.py` fails when a new key is missing from it) and `testbed.keep.layout.json` (the script's layout engine kept). Open it with `panelist edit examples/testbed/panelist-layouts/testbed.full.layout.json`.
 
 ## Code map
@@ -430,7 +432,7 @@ Developer tools: `pytest`, `ruff`, `black`; for the TypeScript checks and Pretti
 - **Format:** Python with `black` (line length 100, `pyproject.toml`), TypeScript with Prettier (width 120, `editor/.prettierrc.json`).
 - **Logging:** the tools log through `logging.getLogger(__name__)` (`log.py`), on stderr; what a command reports as its result is printed. stdout of `panelist serve` is the protocol only. The compiled module and `layout_runtime.py` never log: they report through `warnings`.
 - **What goes into git:**
-  - code, tests, examples, `assets/` (README pictures), `README.md` and this file;
+  - code, tests, examples, `assets/` (README pictures), `.github/workflows/`, `README.md` and this file;
   - nothing else: no other Markdown files, no notes or logs of the work, no personal paths.
 
 ## Checks before a commit
