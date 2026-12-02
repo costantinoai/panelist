@@ -2,7 +2,7 @@
   "name": "panelist-editor",
   "displayName": "panelist",
   "description": "Edit panelist figure layouts (*.layout.json) on a canvas.",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "private": true,
   "license": "MIT",
   "publisher": "local",

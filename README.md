@@ -156,18 +156,21 @@ Everything below is stored in the layout file. Your script is never edited, and 
 
 panelist needs Python 3.10 or later and matplotlib 3.10 or 3.11.
 
-From a clone of this repository:
+```bash
+pip install panelist              # the library and the panelist command
+pip install "panelist[editor]"    # the same, plus the editor window (PySide6 with QtWebEngine)
+```
+
+Install it into the Python environment that runs your plotting code. For VS Code, download `panelist-editor-<version>.vsix` from the [latest release](https://github.com/costantinoai/panelist/releases/latest) and install it with `code --install-extension panelist-editor-<version>.vsix`.
+
+To work on panelist itself, install it from a clone of this repository:
 
 ```bash
-pip install -e .                                # library and the panelist command
+pip install -e ".[editor]"
 cd editor && npm ci && npm run build && cd ..   # build the canvas once (needs Node.js)
 ```
 
-The editor window also needs PySide6 with QtWebEngine: `pip install -e ".[editor]"` adds it from PyPI. Or use the tested conda environment, which has everything:
-
-```bash
-mamba env create -f environment.yml
-```
+`environment.yml` is the tested conda environment with everything: `mamba env create -f environment.yml`.
 
 ## Usage
 
@@ -296,7 +299,7 @@ panelist compile panelist-layouts/demo.layout.json   # writes demo_layout.py bes
 <details>
 <summary><b>VS Code</b></summary>
 
-Build the editor, then either install it (`cd editor && npm run package`, then `code --install-extension panelist-editor-0.0.1.vsix`) or open `editor/` as an extension without installing (`code --extensionDevelopmentPath=<repo>/editor <folder>`). Files named `*.layout.json` then open on the canvas. Set `panelist.python` to a Python that can import your plotting code, and `panelist.pythonPath` to any extra `PYTHONPATH` it needs.
+Install the `.vsix` from the [latest release](https://github.com/costantinoai/panelist/releases/latest) with `code --install-extension panelist-editor-<version>.vsix`. From a clone you can build the same file (`cd editor && npm ci && npm run package`) or open `editor/` as an extension without installing (`npm run build`, then `code --extensionDevelopmentPath=<repo>/editor <folder>`). Files named `*.layout.json` then open on the canvas. Set `panelist.python` to a Python that can import your plotting code, and `panelist.pythonPath` to any extra `PYTHONPATH` it needs.
 
 </details>
 

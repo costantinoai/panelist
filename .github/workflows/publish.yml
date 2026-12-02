@@ -1,11 +1,12 @@
 # Publish to PyPI when a version tag is pushed.
 #
 # To release:
-#   1. Set the version in pyproject.toml and commit it.
+#   1. Set the same version in pyproject.toml and editor/package.json and commit it.
 #   2. Tag that commit:   git tag -a v0.1.0 -m "v0.1.0"
 #   3. Push the tag:      git push origin v0.1.0
-# This workflow then builds the editor's canvas, builds the sdist and the wheel, checks that the
-# wheel carries the canvas, publishes to PyPI and creates a GitHub Release from the tag.
+# This workflow then builds the editor's canvas, the sdist, the wheel and the VS Code extension
+# (.vsix), checks that the wheel carries the canvas, publishes to PyPI and creates a GitHub Release
+# from the tag with the .vsix attached.
 #
 # It uses PyPI's Trusted Publisher (OIDC): no API token is stored anywhere. The publisher is
 # configured once on PyPI (owner costantinoai, repository panelist, workflow publish.yml,
@@ -35,11 +36,14 @@ jobs:
         with:
           node-version: "22"
 
-      # A tag that does not name the version in pyproject.toml would publish under another number.
-      - name: Check that the tag is the package version
+      # A tag that does not name the version in pyproject.toml would publish under another number;
+      # the extension is released under the same number.
+      - name: Check that the tag is the version of the package and of the extension
         run: |
           version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
-          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME is not version $version"; exit 1; }
+          extension=$(python -c "import json; print(json.load(open('editor/package.json'))['version'])")
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME is not package version $version"; exit 1; }
+          test "$extension" = "$version" || { echo "extension version $extension is not package version $version"; exit 1; }
 
       # The standalone editor's canvas is package data: it must be built before the Python package.
       - name: Build the editor's canvas
@@ -62,6 +66,17 @@ jobs:
         with:
           name: dist
           path: dist/
+
+      - name: Package the VS Code extension
+        working-directory: editor
+        run: npm run package
+
+      - name: Upload the extension
+        uses: actions/upload-artifact@v6
+        with:
+          name: vsix
+          path: editor/*.vsix
+          if-no-files-found: error
 
   publish:
     name: Publish to PyPI
@@ -89,11 +104,17 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Create GitHub Release
+      - name: Download the extension
+        uses: actions/download-artifact@v8
+        with:
+          name: vsix
+          path: vsix/
+
+      - name: Create GitHub Release with the extension attached
         env:
           TAG_NAME: ${{ github.ref_name }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$TAG_NAME" \
+          gh release create "$TAG_NAME" vsix/*.vsix \
             --title "$TAG_NAME" \
             --generate-notes

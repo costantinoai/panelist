@@ -24,10 +24,11 @@ Three guarantees. A change that breaks one of them is a bug:
 
 ## Install
 
-panelist is installed from a clone of this repository (it is not on PyPI yet; the package name there will be `panelist`). The library and the command line need Python ≥ 3.10 and matplotlib 3.10 or 3.11:
+panelist is on PyPI. The library and the command line need Python ≥ 3.10 and matplotlib 3.10 or 3.11:
 
 ```bash
-pip install -e .          # in the Python environment that runs the user's plotting code
+pip install panelist      # in the Python environment that runs the user's plotting code
+pip install -e .          # or from a clone of this repository (needed to change panelist itself)
 ```
 
 Install it into the environment that can import the user's plotting code: panelist draws the figure by running that code.
@@ -36,19 +37,19 @@ Check the install (neither command writes anything):
 
 ```bash
 panelist styles                                                    # lists the built-in presets: elsevier, nature, panelist, plos-one
-panelist validate examples/demo/panelist-layouts/demo.layout.json  # prints "...: valid"
+panelist validate examples/demo/panelist-layouts/demo.layout.json  # in a clone: prints "...: valid"
 ```
 
 `inspect`, `new`, `validate`, `apply`, `compile` and `styles` need nothing more, and no display. The editor (`panelist edit`, or the VS Code extension) also needs:
 
-- PySide6 with QtWebEngine (the standalone window only). With pip: `pip install -e ".[editor]"` (tested with PySide6 6.12 from PyPI). From conda-forge: `pyside6 qt6-webengine` (tested with 6.11). Use one of the two in an environment, never both: pip's Qt inside a conda environment that has its own Qt crashes at start.
-- Node.js, to build the canvas once. Tested with Node 22.
+- PySide6 with QtWebEngine (the standalone window only). With pip: `pip install "panelist[editor]"`, from a clone `pip install -e ".[editor]"` (tested with PySide6 6.12 from PyPI). From conda-forge: `pyside6 qt6-webengine` (tested with 6.11). Use one of the two in an environment, never both: pip's Qt inside a conda environment that has its own Qt crashes at start.
+- The canvas. The package on PyPI and the `.vsix` of a release carry it. In a clone it is built once, with Node.js (tested with Node 22):
 
 ```bash
 cd editor && npm ci && npm run build      # writes editor/dist/ (the VS Code extension) and src/panelist/canvas_dist/ (the window's canvas)
 ```
 
-The VS Code extension is installed from the same build: see "The editor".
+The VS Code extension is installed from a release or from the same build: see "The editor".
 
 `environment.yml` is the tested conda environment with all of it, the developer tools included: `mamba env create -f environment.yml`.
 
@@ -169,10 +170,11 @@ What both hosts need: the canvas build (see Install), a layout that names its ad
 
 **The standalone window:** `panelist edit fig.py` or `panelist edit fig.layout.json` (PySide6 with QtWebEngine, and a display). Edits stay in the window until saved (Ctrl+S or the Save button); closing with unsaved layouts asks Save, Discard or Cancel. Undo and redo are the window's own, kept per layout.
 
-**VS Code:** the extension is in `editor/` (`panelist-editor`). It is not on the Marketplace or Open VSX yet, so it is built from the clone (after `npm ci` in `editor/`):
+**VS Code:** the extension is in `editor/` (`panelist-editor`). It is not on the Marketplace or Open VSX yet. Three ways to get it:
 
-- Install it: `npm run package` in `editor/` builds `panelist-editor-<version>.vsix` (the manifest, the license and the three built files); then `code --install-extension editor/panelist-editor-<version>.vsix`, or "Extensions: Install from VSIX…" in VS Code. Do both again after pulling a new version. `code --uninstall-extension local.panelist-editor` removes it.
-- Or run it without installing: `npm run build`, then `code --extensionDevelopmentPath=<clone>/editor <folder with the figure>`.
+- From a release: download `panelist-editor-<version>.vsix` from https://github.com/costantinoai/panelist/releases, then `code --install-extension panelist-editor-<version>.vsix`, or "Extensions: Install from VSIX…" in VS Code. `code --uninstall-extension local.panelist-editor` removes it.
+- From a clone: `npm ci`, then `npm run package` in `editor/` builds the same file (the manifest, the license and the three built files). Do it again after pulling a new version.
+- Without installing, from a clone: `npm ci && npm run build` in `editor/`, then `code --extensionDevelopmentPath=<clone>/editor <folder with the figure>`.
 
 Files named `*.layout.json` then open on the canvas; "Reopen Editor With…" shows the JSON text instead. Save, undo and redo are VS Code's own. Two settings point the extension at the right interpreter (Settings, or `settings.json`):
 
@@ -218,7 +220,7 @@ Start with the same Python the editor or the script uses: `<python> -m panelist.
 
 | what you see | cause | what to do |
 |---|---|---|
-| `panelist: command not found` | panelist is not installed in the active environment | `pip install -e <clone>` there, or run `<python> -m panelist.cli ...` |
+| `panelist: command not found` | panelist is not installed in the active environment | `pip install panelist` there (from a clone: `pip install -e <clone>`), or run `<python> -m panelist.cli ...` |
 | `No module named 'panelist'` (in VS Code: `panelist serve exited (1). ...` on the canvas) | the Python that draws the figure cannot import panelist | set `panelist.python` to the environment's Python, or `panelist.pythonPath` to `<clone>/src`; for the window, `--python` and `--pythonpath`. A `pip install --user` copy is not seen |
 | `No module named 'PySide6'` from `panelist edit` | the standalone window needs PySide6 with QtWebEngine | install `pyside6 qt6-webengine` (conda-forge), or use VS Code |
 | `the editor's canvas is not built (...)` from `panelist edit` | a clone in which the canvas was never built | `cd editor && npm ci && npm run build` |
@@ -359,7 +361,7 @@ Developer tools: `pytest`, `ruff`, `black`; for the TypeScript checks and Pretti
 
 **Building what is released:** the wheel carries the canvas only when it was built first. In order: `npm ci && npm run build` in `editor/`; then the Python package from the repository root (`python -m build`: an sdist and a wheel in `dist/`), and check that the wheel lists `panelist/canvas_dist/canvas.js` and `index.html`; then `npm run package` in `editor/` for the `.vsix`.
 
-**Publishing to PyPI** is done by `.github/workflows/publish.yml` when a version tag is pushed: set `version` in `pyproject.toml`, commit, then `git tag -a v<version> -m "v<version>"` and `git push origin v<version>`. The workflow refuses a tag that is not the package version, builds the canvas and the package in the order above, checks the wheel for the canvas, publishes through PyPI's Trusted Publisher (no token is stored) and creates a GitHub Release. A version on PyPI can never be replaced: a fix is the next version.
+**Publishing to PyPI** is done by `.github/workflows/publish.yml` when a version tag is pushed: set the same `version` in `pyproject.toml` and `editor/package.json`, commit, then `git tag -a v<version> -m "v<version>"` and `git push origin v<version>`. The workflow refuses a tag that is not both versions, builds the canvas, the package and the `.vsix` in the order above, checks the wheel for the canvas, publishes through PyPI's Trusted Publisher (no token is stored) and creates a GitHub Release with the `.vsix` attached. A version on PyPI can never be replaced: a fix is the next version.
 
 **The testbed** (`examples/testbed/`) is the figure every change is tested on. `testbed_figure.py` draws every kind of plot panelist lays out (labelled and unlabelled lines, bands and error bars, own and outside and figure legends, log, symlog and logit axes, a colorbar per plot and one per row, desaturated bars, a heatmap with bars sharing its x axis, twin axes, an inset, a 3D plot, a subfigure, texts in plot coordinates, suptitle, supylabel, a footnote, panel letters; constrained layout). Its layouts: `testbed.layout.json` (the starter), `testbed.full.layout.json` (panels a–h in one layout grid made in the editor, aligned top-left in their cells, panel i kept with its subfigure's title; every layout key and shape kind at least once; `tests/test_testbed.py` fails when a new key is missing from it) and `testbed.keep.layout.json` (the script's layout engine kept). Open it with `panelist edit examples/testbed/panelist-layouts/testbed.full.layout.json`.
 
