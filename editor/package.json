@@ -2,7 +2,7 @@
   "name": "panelist-editor",
   "displayName": "panelist",
   "description": "Lay out multi-panel matplotlib figures on a canvas: move, resize and align panels in millimetres, set text styles and the look, export. Your plotting script is never edited.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "license": "MIT",
   "publisher": "costantinoai",
