@@ -8,7 +8,8 @@
 #           extension carries the package) and the standalone window
 #
 # A push to a branch named ci/... runs the same tests, to try a change on the three systems
-# before it goes to main.
+# before it goes to main. The release workflow (publish.yml) runs them too, on the tagged commit,
+# and publishes nothing unless they pass.
 
 name: Tests
 
@@ -17,6 +18,7 @@ on:
     branches: [main, "ci/**"]
   pull_request:
   workflow_dispatch:
+  workflow_call: # from publish.yml, before a release is built
 
 permissions:
   contents: read

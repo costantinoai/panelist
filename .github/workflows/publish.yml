@@ -4,9 +4,11 @@
 #   1. Set the same version in pyproject.toml and editor/package.json and commit it.
 #   2. Tag that commit:   git tag -a v0.1.0 -m "v0.1.0"
 #   3. Push the tag:      git push origin v0.1.0
-# This workflow then builds the editor's canvas, the sdist, the wheel and the VS Code extension
-# (.vsix, with the Python package inside), checks that the wheel carries the canvas and the .vsix
-# the package, publishes to PyPI and creates a GitHub Release from the tag with the .vsix attached.
+# This workflow first runs the tests on Linux, Windows and macOS (tests.yml) on the tagged commit:
+# when one fails, nothing is built or published. It then builds the editor's canvas, the sdist,
+# the wheel and the VS Code extension (.vsix, with the Python package inside), checks that the
+# wheel carries the canvas and the .vsix the package, publishes to PyPI and creates a GitHub
+# Release from the tag with the .vsix attached.
 #
 # PyPI: Trusted Publisher (OIDC), no API token is stored anywhere. The publisher is configured once
 # on PyPI (owner costantinoai, repository panelist, workflow publish.yml, environment pypi):
@@ -28,8 +30,15 @@ on:
       - "v*"
 
 jobs:
+  # A published version can never be replaced, so the tagged commit is tested here itself: a green
+  # run on main is not asked for and not trusted.
+  tests:
+    name: Tests
+    uses: ./.github/workflows/tests.yml
+
   build:
     name: Build distribution
+    needs: tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
