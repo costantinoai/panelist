@@ -111,3 +111,24 @@ def test_edit_on_a_script_opens_the_layout_that_draws_it(tmp_path):
     mine = _layout(tmp_path / "panelist-layouts" / "f5.layout.json", adapter="../fig5.py")
     _layout(tmp_path / "panelist-layouts" / "f5.compact.layout.json", adapter="../fig5.py")
     assert layout_of(script) == mine.resolve() and other.exists()
+
+
+def test_new_names_the_layout_it_wrote_and_the_one_already_there(tmp_path, capsys):
+    """The VS Code extension's "New layout" runs `panelist new` and opens the layout these two
+    lines name: `wrote <path>` on stdout, or `<path> already exists` on stderr (exit 1)."""
+    import re
+    import shutil
+
+    # A copy of the demo's script alone: it has no layout yet.
+    script = tmp_path / "demo_figure.py"
+    shutil.copy(Path(__file__).parent.parent / "examples" / "demo" / "demo_figure.py", script)
+    layout = tmp_path / "panelist-layouts" / "demo_figure.layout.json"
+    # The first run writes the layout and names it, as the extension's pattern reads it.
+    assert cli(["new", str(script)]) == 0
+    assert re.search(r"^wrote (.+)$", capsys.readouterr().out, re.M).group(1) == str(layout)
+    assert layout.is_file()
+    # A second run never writes over it, and names the one that is there.
+    assert cli(["new", str(script)]) == 1
+    assert re.search(r"^(.+) already exists$", capsys.readouterr().err, re.M).group(1) == str(
+        layout
+    )

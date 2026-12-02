@@ -93,3 +93,43 @@ def test_same_content_same_bytes_whatever_the_target_order():
 def test_page_sides_out_of_range(width):
     with pytest.raises(LayoutDocumentError, match="page side"):
         validate(_doc(page={"width_mm": width, "height_mm": 100}))
+
+
+def test_the_backends_compile_request_writes_what_the_command_writes(tmp_path):
+    """The editor's Compile (serve's `compile` request) is `panelist compile LAYOUT`: the same
+    module at the same place, and the same refusals."""
+    from panelist import serve
+    from panelist.publish import CompileRefused
+
+    # A figure's layout in its panelist-layouts/ folder: the module belongs beside the script.
+    home = tmp_path / "panelist-layouts"
+    home.mkdir()
+    layout = home / "fig.layout.json"
+    layout.write_text(json.dumps(_doc()))
+    handlers = serve._handlers(session=None)
+    written = handlers["compile"]({"path": str(layout)})["written"]
+    assert written == [str(tmp_path / "fig_layout.py")]
+    by_request = (tmp_path / "fig_layout.py").read_text()
+    # The command line writes the same bytes over it.
+    assert main(["compile", str(layout)]) == 0
+    assert (tmp_path / "fig_layout.py").read_text() == by_request
+    # A file panelist did not generate is never written over, and the request says so.
+    (tmp_path / "fig_layout.py").write_text("mine = 1\n")
+    with pytest.raises(CompileRefused):
+        handlers["compile"]({"path": str(layout)})
+    assert (tmp_path / "fig_layout.py").read_text() == "mine = 1\n"
+
+
+def test_a_compile_from_the_editor_joins_a_shared_runtime(tmp_path):
+    """Where `panelist_runtime.py` already lies beside the module, the editor's Compile imports it
+    instead of copying the helpers in, as the command does."""
+    from panelist.publish import compile_layout
+
+    # A folder compile first: it writes the shared runtime.
+    (tmp_path / "a.layout.json").write_text(json.dumps(_doc()))
+    (tmp_path / "b.layout.json").write_text(json.dumps(_doc()))
+    assert main(["compile", str(tmp_path)]) == 0
+    # One of its layouts compiled alone keeps importing that runtime, and writes it again with it.
+    written = compile_layout(tmp_path / "a.layout.json")
+    assert [p.name for p in written] == ["panelist_runtime.py", "a_layout.py"]
+    assert "from panelist_runtime import" in (tmp_path / "a_layout.py").read_text()

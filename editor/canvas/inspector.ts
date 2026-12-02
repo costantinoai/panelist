@@ -29,6 +29,9 @@ export interface Actions {
   selectWhenDrawn(name: string): void;
   /** Save the shown layout's figure (export.py: a fresh run of the script); overwrite only after the person agreed. */
   exportFigure(overwrite?: boolean): void;
+  /** Save the shown layout and write its module (publish.py, as `panelist compile`); the answer comes back as a
+   *  message. */
+  compileLayout(): void;
   /** Check the shown figure against a preset (preflight.py); the report comes back as a message. */
   checkFigure(preset: string): void;
 }

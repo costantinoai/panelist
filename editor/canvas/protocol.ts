@@ -330,6 +330,7 @@ export type ToHost =
   | { type: "switchLayout"; path: string } // show another layout of the same figure
   | { type: "newLayout"; name: string } // a copy of the shown layout, as it is now, as <figure>.<name>
   | { type: "export"; format: ExportFormat; dpi: number; overwrite?: boolean } // the shown layout's figure, saved
+  | { type: "compile" } // save the shown layout, then write its module (what the script imports)
   | { type: "preflight"; preset: string }; // check the shown figure against a preset
 
 /** A preflight report (preflight.py): what does not meet the preset, and what was checked. */
@@ -362,6 +363,7 @@ export type FromHost =
   | { type: "busy"; text: string }
   | { type: "error"; message: string }
   | { type: "exported"; path: string; bytes?: number; exists?: boolean } // exists: not written, the file is there
+  | { type: "compiled"; written: string[] } // the files a compile wrote: the module, and a shared runtime
   | { type: "preflight"; result: Preflight }
   | ({ type: "layouts" } & LayoutsInfo)
   | { type: "selftest"; group: string; dx_mm: number; dy_mm: number; show?: string; engine?: string }; // engine: the source it must be   // show: a command to run at the end (for screenshots)

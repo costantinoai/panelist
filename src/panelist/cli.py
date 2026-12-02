@@ -14,10 +14,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
-DEFAULT_RUNTIME = (
-    "panelist_runtime"  # the shared helpers module `compile` writes for a folder of layouts
-)
-
 
 class Command(NamedTuple):
     """One subcommand: its help line, its arguments (each the positional and keyword arguments of
@@ -106,36 +102,32 @@ def compile_layouts(args: argparse.Namespace) -> int:
     """Compile one layout, or every layout of a folder, to its module. Nothing is written unless all
     of it can be."""
     from .layouts import SUFFIX, module_path
-    from .publish import CompileRefused, plan, write_all
+    from .publish import DEFAULT_RUNTIME, CompileRefused, plan, plan_one, write_all
 
     src = Path(args.layout)
-    if src.is_dir():
-        # A folder: each layout to its own module, all importing one shared runtime.
-        # -o names a single file, which makes no sense for several layouts.
-        if args.output:
-            print(
-                "-o names one module; with a folder every layout is compiled to its own",
-                file=sys.stderr,
-            )
-            return 1
-        # Sorted, so the same folder is always compiled in the same order.
-        layouts = sorted(src.glob(f"*{SUFFIX}"))
-        if not layouts:
-            print(f"no *{SUFFIX} in {args.layout}", file=sys.stderr)
-            return 1
-        outputs = [module_path(p) for p in layouts]
-        runtime = args.runtime or DEFAULT_RUNTIME
-    else:
-        # One layout: self-contained, unless a shared runtime is asked for or already lies beside
-        # the output (then the figures of that folder already share one, and this one joins them).
-        layouts = [src]
-        outputs = [Path(args.output) if args.output else module_path(src)]
-        shared = (outputs[0].parent / f"{DEFAULT_RUNTIME}.py").exists()
-        runtime = args.runtime or (DEFAULT_RUNTIME if shared else None)
     # Plan first: every layout is compiled and every destination checked before a single file is
     # touched.
     try:
-        files = plan(layouts, outputs, runtime)
+        if src.is_dir():
+            # A folder: each layout to its own module, all importing one shared runtime.
+            # -o names a single file, which makes no sense for several layouts.
+            if args.output:
+                print(
+                    "-o names one module; with a folder every layout is compiled to its own",
+                    file=sys.stderr,
+                )
+                return 1
+            # Sorted, so the same folder is always compiled in the same order.
+            layouts = sorted(src.glob(f"*{SUFFIX}"))
+            if not layouts:
+                print(f"no *{SUFFIX} in {args.layout}", file=sys.stderr)
+                return 1
+            outputs = [module_path(p) for p in layouts]
+            files = plan(layouts, outputs, args.runtime or DEFAULT_RUNTIME)
+        else:
+            # One layout: self-contained, unless a shared runtime is asked for or already lies
+            # beside the output (publish.plan_one, the rule the editor's Compile uses too).
+            files = plan_one(src, Path(args.output) if args.output else None, args.runtime)
     except CompileRefused as e:
         # For example a destination that holds a file panelist did not generate: it is never written
         # over.

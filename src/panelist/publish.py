@@ -18,8 +18,12 @@ from pathlib import Path
 
 from .compiler import LAYOUT_HEADER, RUNTIME_HEADER, compile_document, compile_runtime
 from .document import load
+from .layouts import module_path
 
 log = logging.getLogger(__name__)
+
+# The shared helpers module `compile` writes for a folder of layouts.
+DEFAULT_RUNTIME = "panelist_runtime"
 
 
 class CompileRefused(ValueError):
@@ -101,6 +105,27 @@ def plan(layouts: list[Path], outputs: list[Path], runtime: str | None) -> list[
                 raise CompileRefused(problem)
             files.insert(0, (path, compile_runtime()))
     return files
+
+
+def plan_one(
+    layout: Path, output: Path | None = None, runtime: str | None = None
+) -> list[tuple[Path, str]]:
+    """The files compiling one layout writes: its module at `output` (default: the module the
+    layout's name maps to), self-contained unless a runtime is asked for or the shared runtime
+    already lies beside the module. Raises like `plan`, before anything is written."""
+    out = output or module_path(layout)
+    # The figures of a folder that already share one runtime keep doing so: this one joins them.
+    shared = (out.parent / f"{DEFAULT_RUNTIME}.py").exists()
+    return plan([layout], [out], runtime or (DEFAULT_RUNTIME if shared else None))
+
+
+def compile_layout(layout: Path) -> list[Path]:
+    """Compile one saved layout to its module, as `panelist compile LAYOUT` does, and return the
+    files written (the editor's Compile). All of them are written, or none."""
+    # Plan first (every refusal is raised here), then swap the files in.
+    files = plan_one(layout)
+    write_all(files)
+    return [path for path, _ in files]
 
 
 def write_all(files: list[tuple[Path, str]]) -> None:

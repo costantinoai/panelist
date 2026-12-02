@@ -120,6 +120,21 @@ export function exportSection(root: HTMLElement, a: Actions): void {
         "Built by a fresh run of your script with this layout, as the published figure is.",
     ),
   );
+  // the module the script imports: written from here, so the editor is all a figure needs
+  root.append(subhead("Module"));
+  const compile = el("button", "ghost wide", "Save and compile");
+  compile.type = "button";
+  // a click saves the layout and writes its module
+  compile.onclick = () => a.compileLayout();
+  root.append(prop("", compile));
+  root.append(
+    el(
+      "p",
+      "hint",
+      "Saves the layout and writes its module beside your script (fig_layout.py; a variant: fig_compact_layout.py). " +
+        "Your script imports apply_layout from it and needs only matplotlib.",
+    ),
+  );
 }
 
 /** The Export section's buttons: when the file is already there, Replace it (exports again with overwrite) and Cancel

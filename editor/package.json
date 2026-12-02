@@ -1,22 +1,51 @@
 {
   "name": "panelist-editor",
   "displayName": "panelist",
-  "description": "Edit panelist figure layouts (*.layout.json) on a canvas.",
+  "description": "Lay out multi-panel matplotlib figures on a canvas: move, resize and align panels in millimetres, set text styles and the look, export. Your plotting script is never edited.",
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
   "publisher": "costantinoai",
+  "icon": "icon.png",
   "repository": {
     "type": "git",
     "url": "https://github.com/costantinoai/panelist.git",
     "directory": "editor"
   },
+  "homepage": "https://github.com/costantinoai/panelist#readme",
+  "bugs": {
+    "url": "https://github.com/costantinoai/panelist/issues"
+  },
+  "keywords": [
+    "matplotlib",
+    "figure",
+    "layout",
+    "multi-panel",
+    "scientific",
+    "publication",
+    "plot",
+    "python"
+  ],
   "engines": {
     "vscode": "^1.90.0"
   },
   "categories": [
-    "Visualization"
+    "Visualization",
+    "Data Science"
   ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "panelist draws a figure by running the workspace's own plotting code."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "panelist runs Python on the figure's files, which must be on disk."
+    }
+  },
   "main": "./dist/extension.js",
   "activationEvents": [
     "onStartupFinished"
@@ -34,18 +63,70 @@
         "priority": "default"
       }
     ],
+    "commands": [
+      {
+        "command": "panelist.newLayout",
+        "title": "New layout for this figure script",
+        "category": "panelist"
+      },
+      {
+        "command": "panelist.compile",
+        "title": "Save and compile this layout",
+        "category": "panelist"
+      },
+      {
+        "command": "panelist.installPackage",
+        "title": "Install the panelist command (pip)",
+        "category": "panelist"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "panelist.newLayout",
+          "when": "resourceExtname == .py",
+          "group": "navigation@90"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "panelist.newLayout",
+          "when": "editorLangId == python"
+        },
+        {
+          "command": "panelist.compile",
+          "when": "activeCustomEditorId == panelist.layout"
+        }
+      ]
+    },
     "configuration": {
       "title": "panelist",
       "properties": {
         "panelist.python": {
           "type": "string",
-          "default": "python3",
-          "description": "Python that runs `panelist serve` and can import your plotting code."
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "The Python that draws your figures: it must be able to import your plotting code and matplotlib. Empty: the interpreter selected in the Python extension (`Python: Select Interpreter`), else `python3`."
+        },
+        "panelist.importStrategy": {
+          "type": "string",
+          "enum": [
+            "useBundled",
+            "fromEnvironment"
+          ],
+          "enumDescriptions": [
+            "Use the panelist package this extension carries: nothing to install, and always the version of this editor.",
+            "Use the panelist installed in the Python environment."
+          ],
+          "default": "useBundled",
+          "scope": "machine-overridable",
+          "description": "Which panelist package the editor's Python imports."
         },
         "panelist.pythonPath": {
           "type": "string",
           "default": "",
-          "description": "Extra PYTHONPATH for that Python (e.g. panelist/src)."
+          "scope": "machine-overridable",
+          "description": "Extra folders for that Python's import path (PYTHONPATH), for example the folder of modules your figure script imports."
         }
       }
     }
@@ -56,7 +137,7 @@
     "typecheck": "tsc --noEmit -p .",
     "format": "prettier --write canvas vscode build.mjs",
     "format:check": "prettier --check canvas vscode build.mjs",
-    "package": "node build.mjs && node -e \"require('fs').copyFileSync('../LICENSE', 'LICENSE')\" && vsce package --no-dependencies"
+    "package": "node build.mjs && node -e \"const fs = require('fs'); fs.copyFileSync('../LICENSE', 'LICENSE'); fs.copyFileSync('../README.md', 'README.md')\" && vsce package --no-dependencies"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",

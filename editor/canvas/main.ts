@@ -667,6 +667,13 @@ const hooks: Hooks = {
     setStatus(`Exporting ${e.format.toUpperCase()}…`);
     host.post({ type: "export", format: e.format, dpi: e.dpi, ...(overwrite ? { overwrite } : {}) });
   },
+  /** Ask the host to save the shown layout and write its module, as `panelist compile` does. */
+  compileLayout() {
+    // no host: nothing can save or compile
+    if (!host) return;
+    setStatus("Compiling…");
+    host.post({ type: "compile" });
+  },
   /** Select the layout's own item `name` once the render that draws it has arrived. */
   selectWhenDrawn(name) {
     afterRender = (m) => {
@@ -1004,6 +1011,13 @@ register([
     keys: ["Ctrl+E"],
     enabled: () => !!host && !!state.model,
     run: () => hooks.exportFigure(),
+  },
+  {
+    id: "compile",
+    anytime: true,
+    title: "Save and compile: write the layout's module (fig_layout.py) beside your script",
+    enabled: () => !!host && !!state.model,
+    run: () => hooks.compileLayout(),
   },
   {
     id: "save",
@@ -1575,6 +1589,11 @@ const connected = connectHost((h) => {
         // the export panel shows its normal state again
         refreshPanels();
       }
+    }
+    // a compile: name the files it wrote
+    else if (msg.type === "compiled") {
+      setStatus("Rendered");
+      toast(`Saved the layout and wrote ${msg.written.map((p) => p.split(/[\\/]/).pop()).join(" and ")}`);
     } else if (msg.type === "error") {
       // the server refused an edit: the editor is no longer busy
       state.busy = false;

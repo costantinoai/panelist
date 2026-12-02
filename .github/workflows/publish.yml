@@ -1,16 +1,24 @@
-# Publish to PyPI when a version tag is pushed.
+# Publish to PyPI when a version tag is pushed, and the VS Code extension to its registries.
 #
 # To release:
 #   1. Set the same version in pyproject.toml and editor/package.json and commit it.
 #   2. Tag that commit:   git tag -a v0.1.0 -m "v0.1.0"
 #   3. Push the tag:      git push origin v0.1.0
 # This workflow then builds the editor's canvas, the sdist, the wheel and the VS Code extension
-# (.vsix), checks that the wheel carries the canvas, publishes to PyPI and creates a GitHub Release
-# from the tag with the .vsix attached.
+# (.vsix, with the Python package inside), checks that the wheel carries the canvas and the .vsix
+# the package, publishes to PyPI and creates a GitHub Release from the tag with the .vsix attached.
 #
-# It uses PyPI's Trusted Publisher (OIDC): no API token is stored anywhere. The publisher is
-# configured once on PyPI (owner costantinoai, repository panelist, workflow publish.yml,
-# environment pypi): https://pypi.org/manage/project/panelist/settings/publishing/
+# PyPI: Trusted Publisher (OIDC), no API token is stored anywhere. The publisher is configured once
+# on PyPI (owner costantinoai, repository panelist, workflow publish.yml, environment pypi):
+# https://pypi.org/manage/project/panelist/settings/publishing/
+#
+# VS Code Marketplace: only when the repository variable PUBLISH_MARKETPLACE is "true". Trusted
+# publishing (OIDC) again, no token: the policy is created once on the publisher's page
+# (https://marketplace.visualstudio.com/manage: Trusted Publishing; repository owner costantinoai,
+# repository panelist, workflow publish.yml, no environment).
+#
+# Open VSX: only when the repository variable PUBLISH_OPENVSX is "true". It needs an access token
+# from https://open-vsx.org/user-settings/tokens as the repository secret OVSX_PAT.
 
 name: Publish to PyPI
 
@@ -71,6 +79,15 @@ jobs:
         working-directory: editor
         run: npm run package
 
+      # The extension runs the Python package it carries: without it the editor would need a pip
+      # install again.
+      - name: Check that the extension carries the Python package
+        run: |
+          python -m zipfile -l editor/*.vsix > vsix_files.txt
+          grep -q "extension/bundled/libs/panelist/serve.py" vsix_files.txt
+          grep -q "extension/dist/canvas.js" vsix_files.txt
+          grep -q "extension/icon.png" vsix_files.txt
+
       - name: Upload the extension
         uses: actions/upload-artifact@v6
         with:
@@ -118,3 +135,63 @@ jobs:
           gh release create "$TAG_NAME" vsix/*.vsix \
             --title "$TAG_NAME" \
             --generate-notes
+
+  marketplace:
+    name: Publish the extension to the VS Code Marketplace
+    needs: build
+    # Off until the publisher and its trusted-publishing policy exist (see the top of this file).
+    if: vars.PUBLISH_MARKETPLACE == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # required for trusted publishing
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Download the extension
+        uses: actions/download-artifact@v8
+        with:
+          name: vsix
+          path: vsix/
+
+      # The packager is the version pinned in editor/package-lock.json. The .vsix built above is
+      # published as it is; a version that is already there (a rerun) is passed over.
+      - name: Publish to the VS Code Marketplace
+        working-directory: editor
+        run: |
+          npm ci
+          npx vsce publish --oidc --skip-duplicate --packagePath ../vsix/*.vsix
+
+  openvsx:
+    name: Publish the extension to Open VSX
+    needs: build
+    # Off until the token is stored as the secret OVSX_PAT (see the top of this file).
+    if: vars.PUBLISH_OPENVSX == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      OVSX_PAT: ${{ secrets.OVSX_PAT }}
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Download the extension
+        uses: actions/download-artifact@v8
+        with:
+          name: vsix
+          path: vsix/
+
+      # An extension can only be published into a namespace that exists; creating one that is
+      # already there fails, which is fine.
+      - name: Create the namespace on first use
+        continue-on-error: true
+        run: npx --yes ovsx@1.4.0 create-namespace costantinoai
+
+      - name: Publish to Open VSX
+        run: npx --yes ovsx@1.4.0 publish --skip-duplicate vsix/*.vsix

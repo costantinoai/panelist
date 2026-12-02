@@ -1,6 +1,7 @@
 // Bundle the shared canvas and the VS Code extension into dist/.
 import { build } from "esbuild";
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, rmSync } from "node:fs";
+import { basename } from "node:path";
 mkdirSync("dist", { recursive: true });
 await build({
   entryPoints: ["canvas/main.ts"],
@@ -25,6 +26,14 @@ copyFileSync("canvas/index.html", "dist/index.html");
 const inPackage = "../src/panelist/canvas_dist";
 mkdirSync(inPackage, { recursive: true });
 for (const f of ["canvas.js", "index.html"]) copyFileSync(`dist/${f}`, `${inPackage}/${f}`);
+// the extension carries the Python package itself, so the editor needs no pip install: a fresh copy of the source,
+// without Python's caches and without the canvas (the extension has its own in dist/)
+const bundled = "bundled/libs/panelist";
+rmSync(bundled, { recursive: true, force: true });
+cpSync("../src/panelist", bundled, {
+  recursive: true,
+  filter: (src) => !["__pycache__", "canvas_dist"].includes(basename(src)) && !src.endsWith(".pyc"),
+});
 // unit tests of the pure modules: bundled for node --test (npm test)
 await build({
   entryPoints: [
@@ -53,4 +62,6 @@ await build({
   format: "esm",
   target: "node18",
 });
-console.log("built dist/canvas.js dist/extension.js dist/index.html dist-test/ and ../src/panelist/canvas_dist/");
+console.log(
+  "built dist/canvas.js dist/extension.js dist/index.html dist-test/ bundled/libs/panelist/ and ../src/panelist/canvas_dist/",
+);

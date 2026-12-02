@@ -156,12 +156,16 @@ Everything below is stored in the layout file. Your script is never edited, and 
 
 panelist needs Python 3.10 or later and matplotlib 3.10 or 3.11.
 
+**In VS Code:** install the extension **panelist** (`costantinoai.panelist-editor`) from the Extensions view. You can also download `panelist-editor-<version>.vsix` from the [latest release](https://github.com/costantinoai/panelist/releases/latest) and install it with `code --install-extension panelist-editor-<version>.vsix`. The extension carries panelist itself, so there is nothing to install with pip. It draws your figure with the Python selected in VS Code (`Python: Select Interpreter`), which needs matplotlib and your own plotting code.
+
+**From a terminal:** the `panelist` command and the standalone editor window come from PyPI.
+
 ```bash
 pip install panelist              # the library and the panelist command
 pip install "panelist[editor]"    # the same, plus the editor window (PySide6 with QtWebEngine)
 ```
 
-Install it into the Python environment that runs your plotting code. For VS Code, download `panelist-editor-<version>.vsix` from the [latest release](https://github.com/costantinoai/panelist/releases/latest) and install it with `code --install-extension panelist-editor-<version>.vsix`.
+Install it into the Python environment that runs your plotting code.
 
 To work on panelist itself, install it from a clone of this repository:
 
@@ -213,6 +217,8 @@ panelist compile  fig.layout.json                # write fig_layout.py next to t
 panelist styles                                  # list the style presets, built-in and your own
 panelist styles new|check                        # start a preset file, check one (see below)
 ```
+
+In VS Code these steps need no terminal. Right-click the figure script and choose "panelist: New layout for this figure script"; the layout opens on the canvas. "Save and compile" in the editor's Export section writes `fig_layout.py` beside the script.
 
 ### 3. Apply the layout in your script
 

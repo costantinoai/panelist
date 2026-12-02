@@ -69,7 +69,7 @@ Everything a figure needs lives in the user's project, beside the script that dr
 | a project's style presets | `<script dir>/panelist-layouts/presets/<id>.json` | `panelist styles new <id> --dir ...` |
 | the user's own style presets | the folders in `$PANELIST_STYLES`, else `$XDG_CONFIG_HOME/panelist/styles` (default `~/.config/panelist/styles`) | `panelist styles new <id>` |
 | the built-in presets | `src/panelist/presets/` in the clone | panelist's own: leave them alone for a user's figure |
-| the editor's build | `editor/dist/` in the clone (the VS Code extension: `extension.js`, `canvas.js`, `index.html`) and `src/panelist/canvas_dist/` (the canvas the standalone window shows; part of the installed package). Neither is in git | `npm run build` in `editor/` |
+| the editor's build | `editor/dist/` in the clone (the VS Code extension: `extension.js`, `canvas.js`, `index.html`), `editor/bundled/libs/panelist/` (the Python package the extension carries: a copy of `src/panelist/` without the canvas) and `src/panelist/canvas_dist/` (the canvas the standalone window shows; part of the installed package). None is in git | `npm run build` in `editor/` |
 | the extension package | `editor/panelist-editor-<version>.vsix` (not in git) | `npm run package` in `editor/` |
 
 What is not saved anywhere: ruler guides, the selection and the zoom (kept for the session), and edits made in the editor until Save (Ctrl+S). panelist writes no log file: its log lines go to stderr (`panelist -v ...`).
@@ -166,22 +166,33 @@ Environment variables panelist reads:
 
 The editor is one canvas in two hosts. Both show the figure as the plotting code draws it, with the layout applied through the same generated code the published figure runs, and both change only the layout file.
 
-What both hosts need: the canvas build (see Install), a layout that names its adapter in `source.adapter`, and a Python that can import panelist and the plotting code. That Python is started as `<python> -m panelist.cli serve` in the layout's folder with `PYTHONNOUSERSITE=1`, so packages installed with `pip install --user` are not seen: install panelist into the environment itself.
+What both hosts need: the canvas build (see Install), a layout that names its adapter in `source.adapter`, and a Python that can import the plotting code and matplotlib. That Python is started as `<python> -m panelist.cli serve` in the layout's folder with `PYTHONNOUSERSITE=1`, so packages installed with `pip install --user` are not seen. The standalone window needs panelist installed in that Python's environment. The VS Code extension carries the package itself and puts it first on that Python's import path, so nothing is installed with pip.
 
 **The standalone window:** `panelist edit fig.py` or `panelist edit fig.layout.json` (PySide6 with QtWebEngine, and a display). Edits stay in the window until saved (Ctrl+S or the Save button); closing with unsaved layouts asks Save, Discard or Cancel. Undo and redo are the window's own, kept per layout.
 
-**VS Code:** the extension is in `editor/` (`panelist-editor`). It is not on the Marketplace or Open VSX yet. Three ways to get it:
+**VS Code:** the extension is in `editor/` (`costantinoai.panelist-editor`). The release workflow publishes it to the VS Code Marketplace and to Open VSX once those jobs are switched on (see "Publishing a release"); every release carries its `.vsix`. Ways to get it:
+
+- From the Extensions view, where it is listed: search for `panelist`.
 
 - From a release: download `panelist-editor-<version>.vsix` from https://github.com/costantinoai/panelist/releases, then `code --install-extension panelist-editor-<version>.vsix`, or "Extensions: Install from VSIX…" in VS Code. `code --uninstall-extension costantinoai.panelist-editor` removes it.
-- From a clone: `npm ci`, then `npm run package` in `editor/` builds the same file (the manifest, the license and the three built files). Do it again after pulling a new version.
+- From a clone: `npm ci`, then `npm run package` in `editor/` builds the same file (the manifest, the icon, the built canvas and host, the Python package, and the license and README copied in). Do it again after pulling a new version.
 - Without installing, from a clone: `npm ci && npm run build` in `editor/`, then `code --extensionDevelopmentPath=<clone>/editor <folder with the figure>`.
 
-Files named `*.layout.json` then open on the canvas; "Reopen Editor With…" shows the JSON text instead. Save, undo and redo are VS Code's own. Two settings point the extension at the right interpreter (Settings, or `settings.json`):
+Files named `*.layout.json` then open on the canvas; "Reopen Editor With…" shows the JSON text instead. Save, undo and redo are VS Code's own. The extension's commands (Ctrl+Shift+P):
+
+| command | what it does |
+|---|---|
+| panelist: New layout for this figure script | also in the Explorer's right-click menu on a `.py` file. Runs `panelist new` on the script (which must define `build()`) and opens the layout; a layout that is already there is opened as it is |
+| panelist: Save and compile this layout | saves the open layout and writes its module, as `panelist compile LAYOUT` does (the canvas's own "Save and compile") |
+| panelist: Install the panelist command (pip) | asks first, then runs `<python> -m pip install panelist==<the extension's version>` as a task in a terminal. Only for the command line: the editor does not need it |
+
+Which Python draws the figure: the `panelist.python` setting when it is set; else the interpreter selected in the Python extension (`Python: Select Interpreter`), when that extension is installed; else `python3` (`python` on Windows). A message about a failed start names the Python that was used and where that choice came from. The settings (Settings, or `settings.json`):
 
 | setting | default | meaning |
 |---|---|---|
-| `panelist.python` | `python3` | the Python that runs `panelist serve`: it must import panelist and the plotting code. Give the full path of the project environment's Python. |
-| `panelist.pythonPath` | empty | extra `PYTHONPATH` for that Python, for example `<clone>/src` when panelist is not installed in it |
+| `panelist.python` | empty | the Python that draws the figures: it must import the plotting code and matplotlib. Empty: the Python extension's selected interpreter, else `python3` |
+| `panelist.importStrategy` | `useBundled` | `useBundled`: the panelist package the extension carries (always this editor's version). `fromEnvironment`: the panelist installed in that Python's environment |
+| `panelist.pythonPath` | empty | extra `PYTHONPATH` for that Python, for example the folder of modules the figure script imports |
 
 **Editor gestures:**
 
@@ -204,6 +215,7 @@ Files named `*.layout.json` then open on the canvas; "Reopen Editor With…" sho
 - Edits stay in the editor until saved (Ctrl+S or the Save button). Closing the standalone window with unsaved layouts asks: Save, Discard or Cancel. VS Code asks itself.
 - Ticks (inspector, a selected plot or a panel's only plot): X and Y (and Z for a 3D plot): the scale (linear, log, symmetric log, logit), Script / At most / Every / Values, the number format and decimals, labels per side, minor ticks; Reset gives the script's ticks back.
 - Ctrl+E (or the export button, or the Page's Export section) saves the figure beside the script as PDF, PNG, SVG or TIFF at a chosen dpi (`export.py`): a fresh run of the script through the same generated module, fonts kept as text (PDF/PS TrueType, SVG text). A file already there is replaced only after Replace it, and a file that appears while the figure is built is never replaced (rendered to a staged file, published in one step); only an image suffix is ever written.
+- "Save and compile" (the Export section's Module part, or the palette) saves the layout and writes its module beside the script: `publish.compile_layout`, the plan and all-or-none write of `panelist compile LAYOUT` (one module; a shared `panelist_runtime.py` beside it is kept in use). The hosts only save and relay; a refusal (a file there that panelist did not generate) is shown as the error.
 - "Connect inset" (palette, right-click) with two plots selected (a panel stands for its only plot) makes an inset shape: the smaller plot is the inset. It is never moved, scaled or made to follow a panel; its Stroke section sets colour, width and dash.
 - Bring to front (Ctrl+Shift+]), Bring forward (Ctrl+]), Send backward (Ctrl+[), Send to back (Ctrl+Shift+[) and the right-click menu move the selection's z-order (`zorder.ts`): forward and backward pass the nearest overlapping item, front and back pass everything; a panel moves its plots and what follows it, keeping their order.
 - A plot's Crop section also takes typed limits (X and Y from/to): the plot keeps its frame (`views` with `typed`); empty both ends or Reset limits gives the script's own back.
@@ -221,7 +233,9 @@ Start with the same Python the editor or the script uses: `<python> -m panelist.
 | what you see | cause | what to do |
 |---|---|---|
 | `panelist: command not found` | panelist is not installed in the active environment | `pip install panelist` there (from a clone: `pip install -e <clone>`), or run `<python> -m panelist.cli ...` |
-| `No module named 'panelist'` (in VS Code: `panelist serve exited (1). ...` on the canvas) | the Python that draws the figure cannot import panelist | set `panelist.python` to the environment's Python, or `panelist.pythonPath` to `<clone>/src`; for the window, `--python` and `--pythonpath`. A `pip install --user` copy is not seen |
+| `No module named 'panelist'` | the Python that draws the figure cannot import panelist | the window: install panelist into that environment, or `--python` and `--pythonpath`; a `pip install --user` copy is not seen. VS Code: only with `panelist.importStrategy` set to `fromEnvironment`; set it back to `useBundled`, or install panelist there |
+| in VS Code: `panelist serve exited (1). ... No module named 'matplotlib'` on the canvas | the Python used is not the environment of the plotting code (the message names it) | pick the environment with `Python: Select Interpreter`, or give its path in `panelist.python` |
+| in VS Code: `panelist could not start Python: ...` | no such interpreter (the message names it) | select an interpreter, or correct `panelist.python` |
 | `No module named 'PySide6'` from `panelist edit` | the standalone window needs PySide6 with QtWebEngine | install `pyside6 qt6-webengine` (conda-forge), or use VS Code |
 | `the editor's canvas is not built (...)` from `panelist edit` | a clone in which the canvas was never built | `cd editor && npm ci && npm run build` |
 | a segmentation fault when the window starts | two Qt installations in one environment (PySide6 from pip in a conda environment that has Qt) | keep one: conda's `pyside6 qt6-webengine`, or pip's PySide6 in an environment without conda's Qt |
@@ -357,11 +371,11 @@ Everything from here on is for work on this repository.
 
 Developer tools: `pytest`, `ruff`, `black`; for the TypeScript checks and Prettier, the editor's `npm` dev dependencies. `environment.yml` has the Python ones.
 
-**The self-test:** both hosts run the canvas's own test of the real editor (select, move, resize, align, group, with timings) when `PANELIST_SELFTEST_OUT` names a file for the result: `xvfb-run -a -s "-screen 0 1600x1000x24" env PANELIST_SELFTEST_OUT=out.json panelist edit <layout>`; `error` in that file is `null` when it passed. Its grid checks need a figure with free panels b to e, d and e too wide to sit side by side; on the example figures they are skipped and the result says why (`grids.skipped`). VS Code also needs `PANELIST_SELFTEST_FILE` (the layout to open). `PANELIST_SELFTEST_SAVE` saves the edited layout over its file at the end (run it on a copy), and `PANELIST_SELFTEST_SHOT` (the window only) names a file for a picture of the window.
+**The self-test:** both hosts run the canvas's own test of the real editor (select, move, resize, align, group, with timings) when `PANELIST_SELFTEST_OUT` names a file for the result: `xvfb-run -a -s "-screen 0 1600x1000x24" env PANELIST_SELFTEST_OUT=out.json panelist edit <layout>`; `error` in that file is `null` when it passed. Its grid checks need a figure with free panels b to e, d and e too wide to sit side by side; on the example figures they are skipped and the result says why (`grids.skipped`). VS Code also needs `PANELIST_SELFTEST_FILE` (the layout to open). `PANELIST_SELFTEST_SAVE` saves the edited layout over its file at the end (run it on a copy), and `PANELIST_SELFTEST_SHOT` (the window only) names a file for a picture of the window. `PANELIST_SELFTEST_COMPILE` ends the run with a save and a compile and reports the files written (`compiled`) or the refusal (`compile_error`): on a copy too. VS Code only: the result names the Python that drew the figure (`python`, `python_from`), and `PANELIST_SELFTEST_NEW` (a figure script) runs "New layout for this figure script" on it at start.
 
-**Building what is released:** the wheel carries the canvas only when it was built first. In order: `npm ci && npm run build` in `editor/`; then the Python package from the repository root (`python -m build`: an sdist and a wheel in `dist/`), and check that the wheel lists `panelist/canvas_dist/canvas.js` and `index.html`; then `npm run package` in `editor/` for the `.vsix`.
+**Building what is released:** the wheel carries the canvas, and the extension the Python package, only when the editor was built first. In order: `npm ci && npm run build` in `editor/`; then the Python package from the repository root (`python -m build`: an sdist and a wheel in `dist/`), and check that the wheel lists `panelist/canvas_dist/canvas.js` and `index.html`; then `npm run package` in `editor/` for the `.vsix`, which must list `extension/bundled/libs/panelist/`. The Marketplace page is the repository's `README.md`, copied into the `.vsix` (so its pictures and links are full URLs); the extension's icon `editor/icon.png` is drawn by `scripts/extension_icon.py`.
 
-**Publishing to PyPI** is done by `.github/workflows/publish.yml` when a version tag is pushed: set the same `version` in `pyproject.toml` and `editor/package.json`, commit, then `git tag -a v<version> -m "v<version>"` and `git push origin v<version>`. The workflow refuses a tag that is not both versions, builds the canvas, the package and the `.vsix` in the order above, checks the wheel for the canvas, publishes through PyPI's Trusted Publisher (no token is stored) and creates a GitHub Release with the `.vsix` attached. A version on PyPI can never be replaced: a fix is the next version.
+**Publishing a release** is done by `.github/workflows/publish.yml` when a version tag is pushed: set the same `version` in `pyproject.toml` and `editor/package.json`, commit, then `git tag -a v<version> -m "v<version>"` and `git push origin v<version>`. The workflow refuses a tag that is not both versions, builds the canvas, the package and the `.vsix` in the order above, checks the wheel for the canvas and the `.vsix` for the Python package, publishes to PyPI through its Trusted Publisher (no token is stored) and creates a GitHub Release with the `.vsix` attached. Two more jobs publish the same `.vsix`, each only when its repository variable is `true`: `PUBLISH_MARKETPLACE` to the VS Code Marketplace (trusted publishing again: a policy on the publisher's page naming this repository and `publish.yml`, no token), and `PUBLISH_OPENVSX` to Open VSX (its access token as the repository secret `OVSX_PAT`). A version on PyPI or in a registry can never be replaced: a fix is the next version.
 
 **The testbed** (`examples/testbed/`) is the figure every change is tested on. `testbed_figure.py` draws every kind of plot panelist lays out (labelled and unlabelled lines, bands and error bars, own and outside and figure legends, log, symlog and logit axes, a colorbar per plot and one per row, desaturated bars, a heatmap with bars sharing its x axis, twin axes, an inset, a 3D plot, a subfigure, texts in plot coordinates, suptitle, supylabel, a footnote, panel letters; constrained layout). Its layouts: `testbed.layout.json` (the starter), `testbed.full.layout.json` (panels a–h in one layout grid made in the editor, aligned top-left in their cells, panel i kept with its subfigure's title; every layout key and shape kind at least once; `tests/test_testbed.py` fails when a new key is missing from it) and `testbed.keep.layout.json` (the script's layout engine kept). Open it with `panelist edit examples/testbed/panelist-layouts/testbed.full.layout.json`.
 
@@ -377,7 +391,7 @@ Developer tools: `pytest`, `ruff`, `black`; for the TypeScript checks and Pretti
 | `apply.py` | run that same generated code on a live figure (preview = published figure) |
 | `edits.py` | every layout edit, once: pure functions document → new document; each registers itself with `@edit_op`, naming the keys of its wire format (`EDITS`) |
 | `diff.py` | which targets a change affects: the one place that decides no redraw (`same_module`: the compiled module is the one already applied, as after grouping), partial or full redraw (`redraw`; with what each Axes carries on the live figure, `carries`; the owned texts and shapes that moved are named by gid, and `carried_owned` says which ones a selection takes along in a partial redraw) |
-| `publish.py` | `panelist compile`'s plan and writes: only over earlier generated modules, all or nothing |
+| `publish.py` | `panelist compile`'s plan and writes, and the editor's Compile (`compile_layout`): only over earlier generated modules, all or nothing |
 | `render.py` | render the live figure for the canvas; partial redraws and image patches; no image when nothing drawn changed; renders are numbered (`picture`) and a host says which one its canvas shows (`have`), so a canvas that missed one gets the whole page, and a canvas in step gets only the rectangle of pixels a full draw changed (`sent`) |
 | `serve.py` | `panelist serve`: the editor backend, one JSON object per line on stdin/stdout |
 | `editor_window.py` | `panelist edit`: the standalone Qt host (`Window`: the text, undo and save; `Engine`: the backend process; `Bridge`: the channel to the canvas; one handler method per canvas message) |
@@ -410,7 +424,7 @@ Developer tools: `pytest`, `ruff`, `black`; for the TypeScript checks and Pretti
   - `rulers.ts` holds the rulers' ticks, ruler guides (hit test, snap) and the mm grid's spacing;
   - `look.ts` holds the Look section's edits and the palette grouping; `lookpanel.ts` the Look section and the palette picker; `widgets.ts` small inspector widgets;
   - `interact.ts` handles gestures; `panels.ts` assembles the inspector (`inspector.ts`: its actions and fields; `layerspanel.ts`: the Layers card; `pagesections.ts`, `plotsections.ts`, `gridsection.ts`: its sections by topic); `paint.ts` drawing; `state.ts` state.
-- `vscode/extension.ts` is the VS Code host.
+- `vscode/extension.ts` is the VS Code host: the custom editor (one session and one `panelist serve` per tab), which Python draws a figure (`interpreterFor`), the import path with the bundled package (`pythonEnv`), and the three commands.
 
 ## Rules for changes
 

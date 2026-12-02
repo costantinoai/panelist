@@ -61,6 +61,7 @@ SELFTEST_SAVE = (
     "PANELIST_SELFTEST_SAVE"  # keep the edited layout, for a check of the published route
 )
 SELFTEST_SHOT = "PANELIST_SELFTEST_SHOT"  # a picture of the window, for review
+SELFTEST_COMPILE = "PANELIST_SELFTEST_COMPILE"  # also save and compile at the end, and report it
 
 
 def page_html() -> str:
@@ -323,6 +324,7 @@ class Window(QMainWindow):
             "newLayout": self.on_new_layout,
             "preflight": self.on_preflight,  # check against a journal's rules
             "export": self.on_export,  # save the figure as PDF, PNG, ...
+            "compile": self.on_compile,  # save the layout and write its module
             "metrics": self.on_metrics,  # the end of a self-test
         }
 
@@ -523,16 +525,47 @@ class Window(QMainWindow):
             lambda r: self.send(as_message(r, lambda result: {"type": "exported", **result})),
         )
 
+    def on_compile(self, m: dict) -> None:
+        """Save the shown layout and write its module (publish.py, as `panelist compile`); the host
+        only saves and relays."""
+        # The module is compiled from the file, so the file must hold the shown text first.
+        self.save()
+        # The backend answers with the files it wrote, or with the refusal as an error.
+        self.engine.request(
+            "compile",
+            {"path": str(self.path)},
+            lambda r: self.send(as_message(r, lambda result: {"type": "compiled", **result})),
+        )
+
     def on_metrics(self, m: dict) -> None:
         """The end of a self-test: write what the canvas measured, keep what was asked for, and
         quit."""
         # Outside a self-test the canvas never sends this; ignore it if it does.
         if not self.selftest_out:
             return
+        metrics = {"host": "standalone", **m["metrics"]}
+        # Asked to compile too: save and compile as the canvas's Compile does, and end the run with
+        # what the backend answered.
+        if os.environ.get(SELFTEST_COMPILE):
+            self.save()
+            self.engine.request(
+                "compile",
+                {"path": str(self.path)},
+                lambda r: self.end_selftest(
+                    {
+                        **metrics,
+                        "compiled": r.get("result", {}).get("written"),
+                        "compile_error": r.get("error"),
+                    }
+                ),
+            )
+        else:
+            self.end_selftest(metrics)
+
+    def end_selftest(self, metrics: dict) -> None:
+        """Write a self-test's result, keep the layout and a picture when asked, and quit."""
         # The timings and checks of the run, for whoever started it.
-        Path(self.selftest_out).write_text(
-            json.dumps({"host": "standalone", **m["metrics"]}, indent=1)
-        )
+        Path(self.selftest_out).write_text(json.dumps(metrics, indent=1))
         # Keep the edited layout when asked, so the same layout can be checked through `panelist
         # compile`.
         if os.environ.get(SELFTEST_SAVE):

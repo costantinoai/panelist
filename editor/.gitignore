@@ -3,3 +3,5 @@ dist/
 *.vsix
 dist-test/
 LICENSE
+README.md
+bundled/

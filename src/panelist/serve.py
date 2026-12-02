@@ -14,6 +14,8 @@ Requests:  open    {"path": <layout file>, "text": <layout JSON>, "width_px"?}  
            edit    {"text": <layout JSON>, "edit": {...}}   -> {"text": <new layout JSON>}  (no render)
            prepare {"names": [targets]}   the canvas selection: the next edits are expected to move these
            export  {"path", "text", "format"?, "dpi"?, "overwrite"?} -> {"path", "bytes"} or {"path", "exists": true}
+           compile {"path": <saved layout file>} -> {"written": [paths]}  (its module, as `panelist compile`;
+                   a refusal is the error)
            preflight {"preset": id} -> {"journal", "issues": [{"level", "text", "select"?}], "checked"}  (the shown figure)
            shutdown
            The open render also carries the text style presets ("presets": {"presets", "errors"}) and the
@@ -53,6 +55,7 @@ from .document import dump, total_offset, validate  # noqa: E402
 from .edits import apply_edit  # noqa: E402
 from .export import export  # noqa: E402
 from .preflight import preflight  # noqa: E402
+from .publish import compile_layout  # noqa: E402
 from .layouts import new_layout, same_figure, stem  # noqa: E402
 from .diff import changed_targets, same_module  # noqa: E402
 from .render import DEFAULT_WIDTH_PX, Renderer  # noqa: E402
@@ -403,6 +406,9 @@ def _handlers(session: Session) -> dict:
             p.get("dpi", 300),
             overwrite=bool(p.get("overwrite")),
         ),
+        # compile the saved layout to its module (publish.py): the same plan and all-or-none write
+        # as `panelist compile`
+        "compile": lambda p: {"written": [str(f) for f in compile_layout(Path(p["path"]))]},
     }
 
 

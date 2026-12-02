@@ -1,7 +1,11 @@
-# The extension ships its manifest, the built files and the license; everything else stays out.
+# The extension ships its manifest, its icon, the built files, the Python package it runs and the
+# license and README copied in at packaging; everything else stays out.
 **
 !package.json
+!icon.png
 !LICENSE
+!README.md
 !dist/extension.js
 !dist/canvas.js
 !dist/index.html
+!bundled/libs/panelist/**
