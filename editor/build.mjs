@@ -27,12 +27,14 @@ const inPackage = "../src/panelist/canvas_dist";
 mkdirSync(inPackage, { recursive: true });
 for (const f of ["canvas.js", "index.html"]) copyFileSync(`dist/${f}`, `${inPackage}/${f}`);
 // the extension carries the Python package itself, so the editor needs no pip install: a fresh copy of the source,
-// without Python's caches and without the canvas (the extension has its own in dist/)
+// without Python's caches, without the canvas (the extension has its own in dist/) and without hidden files or folders
+// (tools leave some in a working copy; none belongs to the package)
 const bundled = "bundled/libs/panelist";
 rmSync(bundled, { recursive: true, force: true });
 cpSync("../src/panelist", bundled, {
   recursive: true,
-  filter: (src) => !["__pycache__", "canvas_dist"].includes(basename(src)) && !src.endsWith(".pyc"),
+  filter: (src) =>
+    !["__pycache__", "canvas_dist"].includes(basename(src)) && !basename(src).startsWith(".") && !src.endsWith(".pyc"),
 });
 // unit tests of the pure modules: bundled for node --test (npm test)
 await build({
