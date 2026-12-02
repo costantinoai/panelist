@@ -791,7 +791,9 @@ class Renderer:
                         "members": spec["members"],
                         "group": parent_of.get(g),
                         "targets": inside,
-                        "box": list(union_rect(bs)),
+                        # To 0.1 px like its members' boxes: the union adds and subtracts
+                        # them, which is not exact (a group of one item must have that item's box).
+                        "box": [round(v, 1) for v in union_rect(bs)],
                         "translate_mm": spec.get("translate_mm", [0, 0]),
                         "plots": self._plots(doc, g),
                     }
