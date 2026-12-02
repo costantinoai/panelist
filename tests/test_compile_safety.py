@@ -133,3 +133,20 @@ def test_a_compile_from_the_editor_joins_a_shared_runtime(tmp_path):
     written = compile_layout(tmp_path / "a.layout.json")
     assert [p.name for p in written] == ["panelist_runtime.py", "a_layout.py"]
     assert "from panelist_runtime import" in (tmp_path / "a_layout.py").read_text()
+
+
+def test_written_files_have_the_same_bytes_on_every_system(tmp_path):
+    """A layout and its module are written with "\\n" line ends everywhere (Windows would write
+    "\\r\\n" by default), so the same document is the same bytes on every system."""
+    from panelist.files import write_atomic
+
+    # A text file written by the package: its bytes are the text's, line ends unchanged.
+    note = tmp_path / "note.json"
+    write_atomic(note, "{\n}\n")
+    assert note.read_bytes() == b"{\n}\n"
+    # A compiled module: many lines, each ended by "\n" alone.
+    layout = tmp_path / "fig.layout.json"
+    layout.write_text(json.dumps(_doc()))
+    assert main(["compile", str(layout)]) == 0
+    written = (tmp_path / "fig_layout.py").read_bytes()
+    assert written.count(b"\n") > 10 and b"\r" not in written

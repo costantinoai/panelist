@@ -1,0 +1,4 @@
+# Text files are stored and checked out with "\n" line ends on every system (Windows too), so the
+# format checks and the files the tests compare are the same everywhere. Pictures and other binary
+# files are detected and left as they are.
+* text=auto eol=lf

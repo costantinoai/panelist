@@ -138,7 +138,8 @@ def write_all(files: list[tuple[Path, str]]) -> None:
         for path, text in files:
             # A hidden temporary file beside its destination, on the same file system.
             tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-            tmp.write_text(text, encoding="utf-8")
+            # "\n" line ends on every system, so a layout compiles to the same bytes everywhere.
+            tmp.write_text(text, encoding="utf-8", newline="\n")
             staged.append((tmp, path))
     # A staging write failed: remove the staged files and report the error; nothing was replaced.
     except OSError:
@@ -166,7 +167,7 @@ def write_all(files: list[tuple[Path, str]]) -> None:
             if before is None:
                 path.unlink(missing_ok=True)
             else:
-                path.write_text(before, encoding="utf-8")
+                path.write_text(before, encoding="utf-8", newline="\n")
         for tmp, _ in staged:
             tmp.unlink(missing_ok=True)
         raise
