@@ -89,7 +89,9 @@ def user_frame(frame) -> str | None:
             and not str(path).startswith(_LIBRARY_DIRS)
             and not any(p in _PACKAGE_DIRS for p in path.parts)
         ):
-            return f"{Path(name).name}:{frame.f_lineno} in {frame.f_code.co_qualname}"
+            # The function's qualified name (Class.method) where Python has it (3.11 and later).
+            code = frame.f_code
+            return f"{Path(name).name}:{frame.f_lineno} in {getattr(code, 'co_qualname', code.co_name)}"
         frame = frame.f_back
     return None
 
