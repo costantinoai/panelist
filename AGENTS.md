@@ -172,7 +172,7 @@ What both hosts need: the canvas build (see Install), a layout that names its ad
 
 **VS Code:** the extension is in `editor/` (`panelist-editor`). It is not on the Marketplace or Open VSX yet. Three ways to get it:
 
-- From a release: download `panelist-editor-<version>.vsix` from https://github.com/costantinoai/panelist/releases, then `code --install-extension panelist-editor-<version>.vsix`, or "Extensions: Install from VSIX…" in VS Code. `code --uninstall-extension local.panelist-editor` removes it.
+- From a release: download `panelist-editor-<version>.vsix` from https://github.com/costantinoai/panelist/releases, then `code --install-extension panelist-editor-<version>.vsix`, or "Extensions: Install from VSIX…" in VS Code. `code --uninstall-extension costantinoai.panelist-editor` removes it.
 - From a clone: `npm ci`, then `npm run package` in `editor/` builds the same file (the manifest, the license and the three built files). Do it again after pulling a new version.
 - Without installing, from a clone: `npm ci && npm run build` in `editor/`, then `code --extensionDevelopmentPath=<clone>/editor <folder with the figure>`.
 
