@@ -33,7 +33,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-import select
+import queue
 import sys
 import sysconfig
 import threading
@@ -349,29 +349,53 @@ def _quiet():
 
 class Requests:
     """Lines from stdin, readable without blocking so idle work runs only when nothing is
-    waiting."""
+    waiting.
+
+    A thread reads the lines and queues them. Waiting on the pipe itself (`select`) would be
+    shorter, but Windows can only wait on sockets that way, and the editor runs there too."""
 
     def __init__(self, fd: int = 0):
-        """Read from file descriptor `fd` (stdin), keeping what was read past the last full line."""
-        self.fd, self.buf = fd, b""
+        """Start reading lines from file descriptor `fd` (stdin) in the background."""
+        self.lines: queue.Queue[str | None] = queue.Queue()  # full lines; None: the host is gone
+        self.held: list[str | None] = []  # a line taken off the queue by `waiting`, for `next`
+        # A daemon thread: it never keeps the server alive once the main loop has ended.
+        threading.Thread(target=self._read, args=(fd,), daemon=True).start()
+
+    def _read(self, fd: int) -> None:
+        """Read `fd` to its end and queue each full line; then queue None, the end of input."""
+        buf = b""
+        while True:
+            chunk = os.read(fd, 1 << 16)
+            # An empty read means the host closed stdin: say so and stop reading.
+            if not chunk:
+                self.lines.put(None)
+                return
+            buf += chunk
+            # Queue every complete line and keep the unfinished rest for the next read.
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                self.lines.put(line.decode("utf-8"))
 
     def waiting(self, timeout: float = 0) -> bool:
-        """Whether a request is waiting: a full line already read, or input that arrives within
+        """Whether a request (or the end of input) is waiting: already read, or arriving within
         `timeout` seconds."""
-        return b"\n" in self.buf or bool(select.select([self.fd], [], [], timeout)[0])
+        # A line looked at earlier and not yet handed out still waits.
+        if self.held:
+            return True
+        # Take the next line off the queue if one comes in time, and keep it for `next`.
+        try:
+            self.held.append(
+                self.lines.get(timeout=timeout) if timeout else self.lines.get_nowait()
+            )
+        except queue.Empty:
+            return False
+        return True
 
     def next(self) -> str | None:
         """The next request line (blocking until it is complete), or None when the host closed
         stdin."""
-        # Read until a full line is in the buffer; an empty read means the host closed stdin.
-        while b"\n" not in self.buf:
-            chunk = os.read(self.fd, 1 << 16)
-            if not chunk:
-                return None
-            self.buf += chunk
-        # Hand out the first line and keep the rest for the next call.
-        line, self.buf = self.buf.split(b"\n", 1)
-        return line.decode("utf-8")
+        # The line `waiting` already took, else the next one from the reader.
+        return self.held.pop() if self.held else self.lines.get()
 
 
 def _layouts(path: Path) -> dict:
@@ -454,7 +478,8 @@ def main() -> int:
     running."""
     # Keep the real stdout for protocol lines only, and send everything else printed (by the
     # plotting code) to stderr.
-    proto = Channel(os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1))  # protocol channel
+    # One "\n" ends each line on every system (Windows would write "\r\n" by default).
+    proto = Channel(os.fdopen(os.dup(1), "w", encoding="utf-8", newline="\n", buffering=1))
     os.dup2(2, 1)  # stray prints -> stderr
     sys.stdout = sys.stderr
     # One session, and the handler of each request method.
