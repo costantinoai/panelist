@@ -1,0 +1,15 @@
+# python
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+.venv/
+build/
+.DS_Store
+# the canvas built into the package (`npm run build` in editor/)
+src/panelist/canvas_dist/
+# compiled layouts are build output: `panelist compile` writes them
+examples/**/*_layout.py
+# the feature videos are uploaded to the project page, not stored in the repository
+assets/*.mp4

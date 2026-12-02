@@ -1,0 +1,1617 @@
+"""The runtime of every compiled layout: the helpers apply_layout calls, in plain matplotlib (no
+panelist import).
+
+This file is real Python, so it is linted and tests can import it, but it is not imported by the
+compiled figure: compiler.py reads it as text and copies the imports above the marker and everything
+below it into each layout module (or once into a shared runtime module, `--runtime`). Keep it to
+matplotlib and `warnings`; never import panelist here.
+"""
+
+import warnings
+
+import matplotlib.axes
+import matplotlib.collections
+import matplotlib.colors
+import matplotlib.container
+import matplotlib.figure
+import matplotlib.layout_engine
+import matplotlib.legend
+import matplotlib.lines
+import matplotlib.patches
+import matplotlib.spines
+import matplotlib.text
+import matplotlib.ticker
+import matplotlib.transforms
+from matplotlib.text import Annotation
+
+
+# ---- copied into layout modules from here ----
+class LayoutBindingError(ValueError):
+    """A target is missing, unknown, of the wrong type, bound twice, or not in this figure."""
+
+
+_TYPES = {
+    "Axes": matplotlib.axes.Axes,
+    "Text": matplotlib.text.Text,
+    "Legend": matplotlib.legend.Legend,
+}
+_GID = "panelist:"
+_MM_PER_INCH = 25.4
+
+
+def _carrier_offset(obj, targets, offsets):
+    """The layout's offset of the plot a text in plot coordinates belongs to (no offset when that
+    plot is no target)."""
+    # The plot this text was drawn in (None for a figure text); its offset is that of the target
+    # bound to it.
+    owner = getattr(obj, "axes", None)
+    return next(
+        (
+            offsets.get(n, (0.0, 0.0))
+            for n, o in targets.items()
+            if o is owner and owner is not None
+        ),
+        (0.0, 0.0),
+    )
+
+
+def _check(fig, targets, moving_texts, kinds, offsets=None):
+    """Check every target before anything changes, so a bad call leaves the figure untouched.
+    `kinds` maps each name the layout binds to its type (Axes, Text, Legend); `moving_texts` are the
+    Text targets the layout moves. Every problem is collected and all are raised together as one
+    LayoutBindingError, so the user can fix them in one go."""
+    # All problems are collected first, so the error lists every one of them.
+    errs = []
+    if not isinstance(targets, dict):
+        # Anything but a dict cannot be checked name by name: refuse it at once.
+        raise LayoutBindingError(
+            f"targets must be a dict of name -> artist, got {type(targets).__name__}"
+        )
+    # Names the layout binds but the call did not pass, then names the call passed that the layout
+    # does not know.
+    for name in sorted(set(kinds) - set(targets)):
+        errs.append(f"missing target {name!r} ({kinds[name]})")
+    for name in sorted(
+        set(targets) - set(kinds), key=repr
+    ):  # any key type: a non-str key is unknown too
+        errs.append(f"unknown target {name!r} (not in the layout; typo?)")
+    # Each artist passed, by identity, with the first name it was passed under (to catch
+    # duplicates).
+    seen = {}
+    for name, obj in targets.items():
+        # An unknown name was reported above; there is nothing to check its type against.
+        if name not in kinds:
+            continue
+        # The artist must be of the type the layout expects for this name.
+        want = _TYPES[kinds[name]]
+        if not isinstance(obj, want):
+            errs.append(f"target {name!r} must be {kinds[name]}, got {type(obj).__name__}")
+            continue
+        # One artist bound under two names would be placed twice.
+        if id(obj) in seen:
+            errs.append(f"targets {seen[id(obj)]!r} and {name!r} are the same object")
+        seen[id(obj)] = name
+        # An artist from another figure cannot be laid out on this one.
+        if obj.get_figure(root=True) is not fig:
+            errs.append(f"target {name!r} does not belong to this figure")
+        # A text drawn in a plot's coordinates moves with its plot; it can only be moved on its own
+        # when the layout gives it exactly its plot's offset, which is what it gets anyway.
+        if (
+            isinstance(obj, matplotlib.text.Text)
+            and name in moving_texts
+            and obj.get_transform() is not fig.transFigure
+            and tuple(_carrier_offset(obj, targets, offsets or {}))
+            != tuple((offsets or {}).get(name, (0.0, 0.0)))
+        ):
+            errs.append(
+                f"cannot move text {obj.get_text()[:30]!r}: it is not in figure coordinates (it moves with its plot)"
+            )
+    # Refuse the whole call, listing every problem; nothing has been changed yet.
+    if errs:
+        raise LayoutBindingError(
+            "cannot apply layout, nothing was changed:\n  " + "\n  ".join(errs)
+        )
+
+
+def _on_page(ax, bounds, back=False):
+    """An Axes position, in fractions of the figure or SubFigure that holds it, as fractions of the
+    root page (or, with back=True, the other way). The layout is in page mm; an Axes in a SubFigure
+    has its own frame.
+    """
+    # An Axes of the figure itself already uses page fractions; one in a SubFigure is converted
+    # through the transform from the subfigure's frame to the page's.
+    sub, root = ax.get_figure(root=False), ax.get_figure(root=True)
+    # An Axes of the figure itself: its fractions are already page fractions.
+    if sub is root:
+        return tuple(bounds)
+    t = sub.transSubfigure - root.transFigure
+    return tuple(
+        matplotlib.transforms.Bbox.from_bounds(*bounds)
+        .transformed(t.inverted() if back else t)
+        .bounds
+    )
+
+
+def _engine(fig, keep):
+    """The script's layout engine, kept once: switched off for a layout that places things itself,
+    and given back, with every plot the layout moved back in that engine's layout, for one that
+    keeps it (set_position takes a plot out of its layout, and the editor applies every layout to
+    the same live figure)."""
+    # Keep the script's engine once, on the first apply: later applies find the engine the layout
+    # set.
+    if not hasattr(fig, "_panelist_engine"):
+        fig._panelist_engine = fig.get_layout_engine()
+    # The layout places everything itself: an engine would move the plots again at draw time.
+    if not keep:
+        fig.set_layout_engine("none")
+        return
+    # The layout keeps the script's engine: give it back, and let it lay out again every plot it
+    # laid out before the layout moved it.
+    if fig.get_layout_engine() is not fig._panelist_engine:
+        fig.set_layout_engine(fig._panelist_engine)
+    # Every plot the layout moved gets back the engine's hold on it that it had before the move.
+    for ax in fig.get_axes():
+        if "_panelist_in_layout" in ax.__dict__:
+            ax.set_in_layout(ax._panelist_in_layout)
+
+
+def _own_in_layout(ax):
+    """Keep whether the plotting code's layout engine lays out `ax`, before the first move (see
+    _engine)."""
+    ax.__dict__.setdefault("_panelist_in_layout", ax.get_in_layout())
+
+
+def _page(fig, w_in, h_in, targets, frame):
+    """Resize the figure to the page, remembering the script's own size the first time, then put
+    every artist in figure coordinates that no target covers (plots, texts, legends) where it sat in
+    mm from the top-left corner.
+    """
+    # Keep the script's own figure size once, then set the page size.
+    if not hasattr(fig, "_panelist_own_size"):
+        fig._panelist_own_size = tuple(fig.get_size_inches())
+    fig.set_size_inches(w_in, h_in)
+    # Artists bound to targets are placed by the layout itself; `seen` keeps each other artist's own
+    # position, from the first apply, so every apply computes from the script's own figure.
+    bound = {id(o) for o in targets.values()}
+    seen = fig.__dict__.setdefault("_panelist_own_place", {})
+    # a layout engine the layout keeps (layout_engine "keep") places the plots and subfigures
+    # itself: setting a position would take that plot out of its layout, so they are left to it
+    engine = isinstance(
+        fig.get_layout_engine(),
+        (
+            matplotlib.layout_engine.ConstrainedLayoutEngine,
+            matplotlib.layout_engine.TightLayoutEngine,
+        ),
+    )
+    # Plots and subfigures (unless that engine places them), then figure texts and legends: each
+    # keeps its mm on the page.
+    if not engine:
+        _keep_unbound_plots(fig, bound, seen, frame)
+        _keep_subfigures(fig, seen, frame)
+    _keep_unbound_texts(fig, bound, seen, frame)
+    _keep_unbound_legends(fig, bound, seen, frame)
+
+
+def _keep_unbound_plots(fig, bound, seen, frame):
+    """Put the plots no target names, drawn on the figure itself (a subfigure's plots move with
+    their subfigure), at the mm on the page where the script put them."""
+    for ax in fig.axes:
+        # Named plots are placed by the layout; a subfigure's plots move with their subfigure.
+        if id(ax) in bound or ax.get_figure(root=False) is not fig:
+            continue
+        # The plot's position as the script set it, kept the first time; remember whether its engine
+        # laid it out before it is moved.
+        own = seen.setdefault(id(ax), (ax, tuple(ax.get_position(original=True).bounds)))[1]
+        _own_in_layout(ax)
+        ax.set_position(_kept(fig, own, frame))
+
+
+def _keep_subfigures(fig, seen, frame):
+    """Put each top-level subfigure at the mm on the page where the script put it, so all it draws
+    (plots, title, legends) keeps theirs."""
+    # Each top-level subfigure; an old matplotlib without bbox_relative leaves them all to scale.
+    for sub in fig.subfigs:
+        rel = getattr(
+            sub, "bbox_relative", None
+        )  # public Bbox of the subfigure in its parent's fractions
+        if not isinstance(rel, matplotlib.transforms.Bbox):
+            warnings.warn(
+                "this matplotlib has no SubFigure.bbox_relative: subfigures scale with the page"
+            )
+            return
+        # The subfigure's own box, kept the first time, moved to where it keeps its mm on the new
+        # page.
+        own = seen.setdefault(id(sub), (sub, tuple(rel.bounds)))[1]
+        rel.set_points(matplotlib.transforms.Bbox.from_bounds(*_kept(fig, own, frame)).get_points())
+
+
+def _keep_unbound_texts(fig, bound, seen, frame):
+    """Put the figure texts no target names at the mm where the script put them. Texts the layout
+    owns are redrawn anyway, and texts in other coordinates move with what they belong to."""
+    # Only unnamed texts the script placed in figure coordinates.
+    for text in fig.texts:
+        if (
+            id(text) in bound
+            or (text.get_gid() or "").startswith(_GID)
+            or text.get_transform() is not fig.transFigure
+        ):
+            continue
+        # A text is a point: give it a zero size to convert it like a rect, and keep only its
+        # corner.
+        own = seen.setdefault(id(text), (text, tuple(text.get_position())))[1]
+        text.set_position(_kept(fig, (*own, 0.0, 0.0), frame)[:2])
+
+
+def _keep_unbound_legends(fig, bound, seen, frame):
+    """Put the figure legends no target names, except those anchored to a plot (they move with it),
+    with their anchor box at the mm where the script put it."""
+    # Only unnamed legends that no plot carries.
+    for leg in fig.legends:
+        if id(leg) in bound or _carried_by_axes(leg):
+            continue
+        # The legend's anchor box in figure fractions, kept the first time.
+        if id(leg) not in seen:
+            seen[id(leg)] = (
+                leg,
+                tuple(leg.get_bbox_to_anchor().transformed(fig.transFigure.inverted()).bounds),
+            )
+        leg.set_bbox_to_anchor(_kept(fig, seen[id(leg)][1], frame), transform=fig.transFigure)
+
+
+def _kept(fig, bounds, frame=(0.0, 0.0, 1.0, 1.0)):
+    """A rect (x, y, w, h) in fractions of the script's own figure, as fractions of the page now:
+    the script's figure sits on the page at `frame` (offset in mm from the top-left corner, scale),
+    so with no frame it keeps its mm from the top-left corner and its size (the identity while the
+    page is the script's own size)."""
+    # The script's figure size and the page size now, in inches.
+    (w0, h0), (w1, h1) = (
+        getattr(fig, "_panelist_own_size", fig.get_size_inches()),
+        fig.get_size_inches(),
+    )
+    ox, oy, sx, sy = frame
+    x, y, w, h = bounds
+    # How much one fraction of the script's figure is in fractions of the page, the frame's scale
+    # included.
+    kx, ky = w0 * sx / w1, h0 * sy / h1
+    # Measure from the top-left corner (matplotlib measures from the bottom), add the frame's
+    # offset, and turn the top back into matplotlib's bottom edge.
+    left, top = ox / _MM_PER_INCH / w1 + x * kx, oy / _MM_PER_INCH / h1 + (1 - y - h) * ky
+    return (left, 1 - top - h * ky, w * kx, h * ky)
+
+
+def _axes_base(ax):
+    """Keep an Axes' own position (and whether its engine lays it out) before its first move, and
+    its twins' at the same time: matplotlib moves twinned axes together, so a twin first met after
+    the move would keep a moved base.
+    """
+    # First move of this Axes: keep its own position, and that of every Axes twinned with it, which
+    # moves with it.
+    if not hasattr(ax, "_panelist_base"):
+        grouper = getattr(ax, "_twinned_axes", None)
+        # Each twin is kept only once: the first kept base is the script's own.
+        for a in (grouper.get_siblings(ax) if grouper is not None else [ax]):
+            if not hasattr(a, "_panelist_base"):
+                a._panelist_base = tuple(a.get_position(original=True).bounds)
+                _own_in_layout(a)
+    # Every later call finds the base kept on the first.
+    return ax._panelist_base
+
+
+def _place(ax, rect):
+    """Put an Axes at `rect` (fractions of the page), first keeping where the plotting code put it
+    so that a later apply, or a layout without this placement, can start from the script's own
+    position again."""
+    # Keep the source geometry: undo can remove the first absolute placement entirely.
+    _axes_base(ax)
+    ax.set_position(_on_page(ax, rect, back=True))
+
+
+def _carried_by_axes(leg):
+    """Does this legend's anchor move with the Axes that drew it? Decided once, before the first
+    move, by trying it: nudge the Axes and see whether the anchor follows. Any anchor transform
+    built on the Axes (transAxes, the default for bbox_to_anchor, offset_copy(ax.transAxes, ...),
+    transData) is carried; one in figure coordinates is not and moves on its own."""
+    # Decided once and kept on the legend: the test moves the Axes and must not be repeated after a
+    # layout moved it.
+    if not hasattr(leg, "_panelist_carried"):
+        owner, carried = leg.parent, False
+        # Only a legend drawn by an Axes can be carried by one; a figure legend never is.
+        if isinstance(owner, matplotlib.axes.Axes):
+            before = leg.get_bbox_to_anchor().x0
+            # Both positions of the Axes and its engine setting, to put back after the test.
+            orig, active, in_layout = (
+                owner.get_position(original=True),
+                owner.get_position(original=False),
+                owner.get_in_layout(),
+            )
+            # Nudge the Axes and see whether the anchor followed it, then put the Axes back exactly
+            # as it was (both of its positions, and whether its engine lays it out: set_position
+            # turns that off).
+            owner.set_position(active.translated(0.01, 0), which="active")
+            # The anchor moved with the Axes: it is carried.
+            carried = bool(abs(leg.get_bbox_to_anchor().x0 - before) > 1e-9)
+            owner.set_position(orig, which="original")
+            owner.set_position(active, which="active")
+            owner.set_in_layout(in_layout)
+        # Kept on the legend, so the test is never run again.
+        leg._panelist_carried = carried
+    return leg._panelist_carried
+
+
+def _shift(fig, obj, dx, dy, targets=None, offsets=None):
+    """Move obj by (dx, dy) figure fraction from its position before the first apply
+    (idempotent)."""
+    # Whether the page is still the script's own size.
+    own = tuple(getattr(fig, "_panelist_own_size", fig.get_size_inches())) == tuple(
+        fig.get_size_inches()
+    )
+    if dx == 0 and dy == 0 and not hasattr(obj, "_panelist_base") and own:
+        return  # never moved, page unchanged: nothing to restore, nothing to check
+    # An Axes: start from its own position on the page and add the offset.
+    if isinstance(obj, matplotlib.axes.Axes):
+        x, y, w, h = _on_page(obj, _axes_base(obj))
+        if (
+            obj.get_figure(root=False) is fig
+        ):  # a plot of the page itself keeps its mm (a SubFigure's: its own frame)
+            x, y, w, h = _kept(fig, (x, y, w, h))
+        obj.set_position(_on_page(obj, (x + dx, y + dy, w, h), back=True))
+    # A figure text: start from its own position (kept on the first move) and add the offset.
+    elif isinstance(obj, matplotlib.text.Text):
+        # a text in a plot's coordinates goes with its plot and its own move is refused by _check:
+        # nothing is kept (a kept base would make the next apply refuse it)
+        if obj.get_transform() is not fig.transFigure:
+            return
+        # The text's own position, kept on its first move.
+        if not hasattr(obj, "_panelist_base"):
+            obj._panelist_base = tuple(obj.get_position())
+        # Where that point sits on the page now, plus the offset.
+        x, y = _kept(fig, (*obj._panelist_base, 0.0, 0.0))[:2]
+        obj.set_position((x + dx, y + dy))
+    elif isinstance(obj, matplotlib.legend.Legend) and _carried_by_axes(obj):
+        # carried by its Axes: it already follows that Axes, so apply only its own offset relative
+        # to it. The anchor keeps its own transform (and any point offset in it); the offset is
+        # converted through it.
+        owner = obj.parent
+        # The anchor as the script set it (box and transform), kept once; without one a legend
+        # anchors to its Axes' whole frame.
+        if not hasattr(obj, "_panelist_base"):
+            a = obj._bbox_to_anchor
+            obj._panelist_base = (
+                (tuple(a._bbox.bounds), a._transform)
+                if a is not None
+                else ((0.0, 0.0, 1.0, 1.0), owner.transAxes)
+            )
+        # Its Axes already moved by that Axes' offset; the legend moves only by the difference,
+        # converted from figure fractions to the anchor's own coordinates through pixels.
+        ox, oy = next((offsets[n] for n, o in (targets or {}).items() if o is owner), (0.0, 0.0))
+        # Move the anchor's corner by the remaining offset in pixels, and convert it back to the
+        # anchor's own coordinates.
+        (x, y, w, h), t = obj._panelist_base
+        px, py = t.transform((x, y))
+        x, y = t.inverted().transform(
+            (px + (dx - ox) * fig.bbox.width, py + (dy - oy) * fig.bbox.height)
+        )
+        obj.set_bbox_to_anchor((x, y, w, h), transform=t)
+    # A legend anchored in figure coordinates: start from its own anchor box (kept once), keep its
+    # mm, add the offset.
+    elif isinstance(obj, matplotlib.legend.Legend):
+        if not hasattr(obj, "_panelist_base"):
+            bb = obj.get_bbox_to_anchor().transformed(fig.transFigure.inverted())
+            obj._panelist_base = tuple(bb.bounds)
+        # Its own box at its mm on the page now, plus the offset.
+        x, y, w, h = _kept(fig, obj._panelist_base)
+        obj.set_bbox_to_anchor((x + dx, y + dy, w, h), transform=fig.transFigure)
+
+
+def _remember(text, tick_label=False):
+    """Keep a text's style as the plotting code set it, once, so a later apply can start from it
+    again. Texts the layout owns are made anew by every apply and need no memory. A tick label's
+    colour and rotation belong to its axis's tick settings (labelcolor, labelrotation), restored
+    there: they are not kept per label.
+    """
+    fig = text.get_figure(root=True)
+    # A text without a figure has nothing to restore it on; texts the layout owns are made anew on
+    # every apply.
+    if fig is None or (text.get_gid() or "").startswith(_GID):
+        return
+    # The style the plotting code gave the text, kept the first time only: later applies see the
+    # layout's style.
+    seen = fig.__dict__.setdefault("_panelist_styled", {})
+    if id(text) not in seen:
+        seen[id(text)] = (
+            text,
+            text.get_fontsize(),
+            text.get_fontweight(),
+            text.get_fontstyle(),
+            list(text.get_fontfamily()),
+            None if tick_label else text.get_color(),
+            None if tick_label else text.get_rotation(),
+        )
+
+
+def _remember_ticks(axis):
+    """Keep an axis's tick label settings as the plotting code left them (size, font family and
+    colour, for major and minor ticks), once, before a role style changes them through tick_params.
+    A label whose colour differs from its axis's setting was coloured on its own by the script, and
+    its colour is kept separately so it can be given back."""
+    fig = axis.get_figure(root=True)
+    # Each axis is remembered once.
+    seen = fig.__dict__.setdefault("_panelist_ticks", {})
+    if id(axis) not in seen:
+        # An axis records only the tick settings that were set explicitly: the rest are rcParams
+        # defaults ('inherit' label colour means the tick colour).
+        rc = matplotlib.rcParams
+        # The rcParams the axis falls back on: label size, font family and label colour.
+        n = _rc_axis(axis)
+        color = rc.get(f"{n}tick.labelcolor", "inherit")
+        default = (
+            rc.get(f"{n}tick.labelsize", "medium"),
+            list(rc["font.family"]),
+            rc[f"{n}tick.color"] if color == "inherit" else color,
+        )
+        # For major and minor ticks: the value the script set, else the default.
+        seen[id(axis)] = (
+            axis,
+            *[
+                (
+                    kw.get("labelsize", default[0]),
+                    kw.get("labelfontfamily", default[1]),
+                    kw.get("labelcolor", default[2]),
+                )
+                for kw in (axis._major_tick_kw, axis._minor_tick_kw)
+            ],
+        )
+        # Each existing tick label: keep its own style, and its colour when the script coloured it
+        # apart from its axis.
+        own = fig.__dict__.setdefault("_panelist_tick_colors", {})
+        for which, ticks in (
+            (1, axis.get_major_ticks()),
+            (2, axis.get_minor_ticks()),
+        ):  # labels styled one by one
+            for tick in ticks:
+                for label in (tick.label1, tick.label2):
+                    _remember(label, tick_label=True)
+                    if not matplotlib.colors.same_color(
+                        label.get_color(), seen[id(axis)][which][2]
+                    ):
+                        own[id(label)] = (
+                            label,
+                            label.get_color(),
+                        )  # its own colour, given back after the axis's
+
+
+def _restore_styles(fig):
+    """Give every text the layout styled its plotting-code style back, so that each apply starts
+    from the script's own figure and a role the layout no longer sets leaves no trace."""
+    # the axes' tick settings first (they restyle every existing tick label), then each text's own
+    # style
+    for axis, major, minor in fig.__dict__.get("_panelist_ticks", {}).values():
+        axis.set_tick_params(
+            which="major", labelsize=major[0], labelfontfamily=major[1], labelcolor=major[2]
+        )
+        axis.set_tick_params(
+            which="minor", labelsize=minor[0], labelfontfamily=minor[1], labelcolor=minor[2]
+        )
+    # Tick labels the script coloured one by one get their own colour back after their axis's
+    # colour.
+    for label, color in fig.__dict__.get("_panelist_tick_colors", {}).values():
+        label.set_color(color)
+    # Then each text's own font; colour and rotation only where they were kept (not for tick labels,
+    # whose axis owns them).
+    for text, size, weight, style, family, color, rotation in fig.__dict__.get(
+        "_panelist_styled", {}
+    ).values():
+        # Font size, weight, style and family always come back.
+        text.set_fontsize(size)
+        text.set_fontweight(weight)
+        text.set_fontstyle(style)
+        text.set_fontfamily(family)
+        # Colour and rotation only where they were kept (not for tick labels).
+        if color is not None:
+            text.set_color(color)
+        if rotation is not None:
+            text.set_rotation(rotation)
+
+
+def _style_text(text, st):
+    """Apply a text style (size, weight, style, family, colour, rotation; each optional) to one
+    text, keeping the text's own style first so it can be restored."""
+    # Keep the plotting code's style before the first change; an empty style changes nothing.
+    if st:
+        _remember(text)
+    # Set only the keys the style gives; the others stay as the script drew them.
+    if "size" in st:
+        text.set_fontsize(st["size"])
+    if "weight" in st:
+        text.set_fontweight(st["weight"])
+    # Italic or upright, the font family list, the colour and the rotation, when given.
+    if "style" in st:
+        text.set_fontstyle(st["style"])
+    if "family" in st:
+        text.set_fontfamily(st["family"])
+    if "color" in st:
+        text.set_color(st["color"])
+    if "rotation" in st:
+        text.set_rotation(st["rotation"])
+
+
+def _style_legend(leg, st, title_st):
+    """Style a legend's labels with `st` (the legend role) and its title with `title_st` (the
+    legend_title role)."""
+    # Every entry label takes the legend style; the title its own, when given.
+    for tx in leg.get_texts():
+        _style_text(tx, st)
+    if title_st:
+        _style_text(leg.get_title(), title_st)
+
+
+def _style_axes(ax, roles):
+    """Style an Axes' own texts by role; tick labels through the axis, so later ticks keep the
+    style."""
+    # All three titles an Axes can have: centre, left and right.
+    if "title" in roles:
+        for tx in (ax.title, getattr(ax, "_left_title", None), getattr(ax, "_right_title", None)):
+            if tx is not None:
+                _style_text(tx, roles["title"])
+    # The label of every axis, a 3D plot's z axis included.
+    if "axis_label" in roles:
+        for axis in (ax.xaxis, ax.yaxis, getattr(ax, "zaxis", None)):
+            if axis is not None:
+                _style_text(axis.label, roles["axis_label"])
+    # Tick labels are styled through the axes' tick settings, so ticks matplotlib makes later (after
+    # a zoom or a new locator) get the style too; each axis's settings are remembered first.
+    if "tick_label" in roles:
+        st = roles["tick_label"]
+        # Tick label size, font family and colour, set as tick settings.
+        kw = {}
+        if "size" in st:
+            kw["labelsize"] = st["size"]
+        # A font family list for the tick labels, and their colour (rotation is per axis).
+        if "family" in st:
+            kw["labelfontfamily"] = st["family"]
+        if "color" in st:  # rotation of tick labels is per axis: ticks.<axis>.rotation
+            kw["labelcolor"] = st["color"]
+        # Remember each axis's tick label settings first, then set them for all ticks, major and
+        # minor.
+        if kw:
+            for axis in (ax.xaxis, ax.yaxis, getattr(ax, "zaxis", None)):
+                if axis is not None:
+                    _remember_ticks(axis)
+            # One call styles the tick labels of both axes, major and minor.
+            ax.tick_params(axis="both", which="both", **kw)
+        # The offset text (the '1e3' at an axis end) is styled like the tick labels.
+        for axis in (ax.xaxis, ax.yaxis, getattr(ax, "zaxis", None)):
+            if axis is not None:
+                _style_text(axis.get_offset_text(), st)
+    # The plot's own legend, by the legend roles.
+    leg = ax.get_legend()
+    if leg is not None and ("legend" in roles or "legend_title" in roles):
+        _style_legend(leg, roles.get("legend", {}), roles.get("legend_title", {}))
+    if "annotation" in roles:  # notes: ax.text and ax.annotate
+        for tx in ax.texts:
+            _style_text(tx, roles["annotation"])
+    for m in (*ax.images, *ax.collections):  # a colorbar drawn for this Axes: its label and ticks
+        cb = getattr(m, "colorbar", None)
+        if cb is not None and cb.ax is not ax:
+            _style_axes(cb.ax, {r: roles[r] for r in ("axis_label", "tick_label") if r in roles})
+
+
+def _style_figure(fig, roles, named):
+    """Every text in the figure (styles.all_text): every Axes, and in the figure and its subfigures
+    the titles (suptitle: title; supxlabel, supylabel: axis_label), legends and other texts
+    (annotation). Texts the layout owns and named Text targets are left to their own role."""
+    # Named Text targets are styled by their own role, after this.
+    named = {id(x) for x in named}
+    # Every Axes, also those in subfigures, by the same rules as a named one.
+    for ax in fig.findobj(matplotlib.axes.Axes):
+        _style_axes(ax, roles)
+    # Then the figure and each subfigure: their figure-level titles and texts by kind, and their
+    # legends.
+    for f in fig.findobj(matplotlib.figure.FigureBase):
+        sup = {
+            id(getattr(f, "_suptitle", None)): "title",
+            id(getattr(f, "_supxlabel", None)): "axis_label",
+            id(getattr(f, "_supylabel", None)): "axis_label",
+        }
+        # A figure-level title takes its role, any other figure text the annotation role; named Text
+        # targets and the layout's own texts are skipped.
+        for tx in f.texts:
+            role = sup.get(id(tx), "annotation")
+            if id(tx) not in named and not (tx.get_gid() or "").startswith(_GID) and role in roles:
+                _style_text(tx, roles[role])
+        # Figure and subfigure legends take the legend roles.
+        for leg in f.legends:
+            if "legend" in roles or "legend_title" in roles:
+                _style_legend(leg, roles.get("legend", {}), roles.get("legend_title", {}))
+
+
+def _legend_own(fig, leg):
+    """The plotting code's legend, kept the first time: columns, frame, title text, corner, and the
+    original key, artists and the labels' and title's look (a new layout of the entries gives them
+    that look)."""
+    # Stored by legend, the first time only: columns, frame, title, corner, the keys, the labels'
+    # and title's look, and the legend's internal boxes (to put the script's own box back exactly).
+    return fig.__dict__.setdefault("_panelist_legends", {}).setdefault(
+        id(leg),
+        (
+            leg,
+            getattr(leg, "_ncols", 1),
+            leg.get_frame_on(),
+            leg.get_title().get_text(),
+            getattr(leg, "_loc", None),
+            list(leg.legend_handles),
+            [_text_look(t) for t in leg.texts],
+            _text_look(leg.get_title()),
+            {k: getattr(leg, k) for k in _LEGEND_PARTS if hasattr(leg, k)},
+        ),
+    )
+
+
+_LEGEND_PARTS = (
+    "_legend_box",
+    "_legend_handle_box",
+    "_legend_title_box",
+    "texts",
+    "legend_handles",
+)
+
+
+def _text_look(text):
+    """A text's label and look (colour, font, alpha), as the plotting code drew it."""
+    return text.get_text(), text.get_color(), text.get_fontproperties().copy(), text.get_alpha()
+
+
+def _give_look(text, look):
+    """Give a text the colour, font and alpha recorded by _text_look (the label itself is not
+    changed)."""
+    text.set_color(look[1])
+    text.set_fontproperties(look[2].copy())
+    text.set_alpha(look[3])
+
+
+def _legend_ncols(fig, leg, n, own):
+    """Lay a legend out in n columns from its original keys and labels. Legend.set_ncols only stores
+    the number (the layout is built when the legend is made), so the entries are laid out again with
+    Legend._init_legend_box (without it, the script's columns stay); the new keys, labels and title
+    then take the originals' look, and what is remembered of the discarded ones is forgotten."""
+    # Already in n columns: rebuilding would change nothing.
+    if getattr(leg, "_ncols", None) == n:
+        return
+    # A matplotlib without the private builder: keep the script's columns.
+    if not hasattr(leg, "_init_legend_box"):
+        warnings.warn(
+            "layout legends: this matplotlib cannot lay a legend out again; its columns are left as drawn"
+        )
+        return
+    # The keys and labels being replaced are forgotten by the look's memory, so a later restore does
+    # not touch artists that are no longer drawn.
+    handles, texts, title, parts = own[5], own[6], own[7], own[8]
+    gone = {id(a) for a in [*leg.legend_handles, *leg.texts]}
+    look = fig.__dict__.get("_panelist_look", {})
+    for key in [k for k in look if k[0] in gone]:
+        del look[key]
+    if n == own[1] and len(parts) == len(
+        _LEGEND_PARTS
+    ):  # the script's own columns: its own legend box, exactly
+        # Put the script's own box and its parts back, then place the box again.
+        for k, v in parts.items():
+            setattr(leg, k, list(v) if isinstance(v, list) else v)
+        leg.set_ncols(n)
+        # Place the restored box at the legend's corner.
+        leg.set_loc(leg._loc)
+        return
+    # Another column count: lay the original entries out again, place the new box, and give the new
+    # labels and title the look the script gave the originals.
+    leg.set_ncols(n)
+    leg._init_legend_box(list(handles), [t[0] for t in texts])
+    leg.set_loc(leg._loc)  # the new box has no place yet: without this it draws at the bottom left
+    for text, look in zip(leg.texts, texts):
+        _give_look(text, look)
+    _give_look(leg.get_title(), title)
+
+
+def _legend(fig, leg, spec):
+    """A legend's columns, frame, title and corner, remembering the plotting code's the first
+    time."""
+    # Keep the plotting code's legend first, then set only what the layout gives.
+    own = _legend_own(fig, leg)
+    # Columns, frame, title and corner, each only when the layout sets it.
+    if "ncols" in spec:
+        _legend_ncols(fig, leg, spec["ncols"], own)
+    if "frame" in spec:
+        leg.set_frame_on(spec["frame"])
+    # A new title, and a corner (a matplotlib location such as 'upper right').
+    if "title" in spec:
+        leg.set_title(spec["title"])
+    if "loc" in spec:
+        leg.set_loc(spec["loc"])
+
+
+def _restore_legends(fig, columned=()):
+    """The plotting code's legends back; the columns only of the legends the layout does not lay out
+    in columns again right after (`columned`), so an unchanged layout never rebuilds a legend."""
+    # Legends whose columns the layout sets again right after keep their current box; the others get
+    # the script's columns.
+    keep = {id(leg) for leg in columned}
+    for own in list(fig.__dict__.get("_panelist_legends", {}).values()):
+        # Frame, title and corner always come back; the layout sets its own after.
+        leg, ncols, frame, title, loc = own[:5]
+        # Columns only for legends the layout does not lay out again right after.
+        if id(leg) not in keep:
+            _legend_ncols(fig, leg, ncols, own)
+        leg.set_frame_on(frame)
+        leg.set_title(title)
+        # A corner, when the script's legend had one.
+        if loc is not None:
+            leg.set_loc(loc)
+
+
+def _owned_zorder(fig, key, z):
+    """The z-order of a shape or text the layout owns (found by its gid)."""
+    for a in fig.findobj(lambda o: o.get_gid() == _GID + key):
+        a.set_zorder(z)
+
+
+def _clear_owned_texts(fig):
+    """Remove the previous document's text set before creating the current set."""
+    # The layout's own texts and shapes carry its gid prefix; every apply removes them and draws the
+    # current ones.
+    for a in [*fig.texts, *fig.artists]:
+        if (a.get_gid() or "").startswith(_GID):
+            a.remove()
+
+
+def _owned_text(fig, key, text, st, ha, va, anchor=None, at=None, box=None):
+    """Create a text belonging to the current layout, separate from the source's texts; `box` (fill,
+    edge, pad in points) draws it in a box."""
+    # An anchored text is an annotation at a point of its plot's frame, offset in points, so it
+    # moves with the plot.
+    if anchor is not None:
+        # The anchor's Axes, the point in fractions of its frame, and the offset in points.
+        target, point, offset_pt = anchor
+        a = Annotation(
+            text,
+            xy=point,
+            xycoords=target,
+            xytext=offset_pt,
+            textcoords="offset points",
+            ha=ha,
+            va=va,
+            annotation_clip=False,
+        )
+        # Added to the figure rather than its Axes, and not clipped, so it can sit outside the plot
+        # frame like a panel letter.
+        fig.add_artist(a)
+    else:
+        # Otherwise a figure text at a fixed point of the page.
+        a = fig.text(at[0], at[1], text, ha=ha, va=va)
+    # The gid marks it as the layout's own (see _clear_owned_texts).
+    a.set_gid(_GID + key)
+    _style_text(a, st)
+    # The box's padding is given in points; matplotlib's square box takes it as a fraction of the
+    # font size.
+    if box is not None:
+        fill, edge, pad_pt = box
+        a.set_bbox(
+            {
+                "boxstyle": f"square,pad={pad_pt / a.get_fontsize():.4f}",
+                "facecolor": fill,
+                "edgecolor": edge,
+                "linewidth": 0.5,
+            }
+        )
+    # The text, for callers that set more on it (such as its z-order).
+    return a
+
+
+def _view(ax, xlim, ylim):
+    """Set a plot's limits (a crop), remembering the plotting code's own the first time: its own and
+    those of every plot sharing an axis with it, before any of them changes (a shared axis carries a
+    crop to its siblings). Shared plots have one view; when the layout crops two of them, the later
+    crop wins."""
+    fig = ax.get_figure(root=True)
+    # Remember the limits of this plot and every plot sharing an axis with it, before the crop
+    # changes them all.
+    seen = fig.__dict__.setdefault("_panelist_views", {})
+    for a in (
+        ax,
+        *ax.get_shared_x_axes().get_siblings(ax),
+        *ax.get_shared_y_axes().get_siblings(ax),
+    ):
+        if id(a) not in seen:
+            seen[id(a)] = (
+                a,
+                a.get_xlim(),
+                a.get_ylim(),
+                a.get_autoscalex_on(),
+                a.get_autoscaley_on(),
+            )
+    # Set only the limits the layout gives; the other axis keeps the script's.
+    if xlim is not None:
+        ax.set_xlim(xlim)
+    if ylim is not None:
+        ax.set_ylim(ylim)
+
+
+def _restore_views(fig):
+    """Give every plot whose limits the layout set the plotting code's limits and autoscale settings
+    back, before the layout's current views are set again."""
+    # Setting limits turns autoscaling off, so the script's autoscale setting is put back after
+    # them.
+    for ax, xlim, ylim, auto_x, auto_y in fig.__dict__.get("_panelist_views", {}).values():
+        ax.set_xlim(xlim)
+        ax.set_ylim(ylim)
+        # Autoscale last, since setting limits turned it off.
+        ax.set_autoscalex_on(auto_x)
+        ax.set_autoscaley_on(auto_y)
+
+
+_CONTENT = {
+    "text": (lambda o: o.get_text(), lambda o, s: o.set_text(s)),
+    "title": (lambda o: o.get_title(), lambda o, s: o.set_title(s)),
+    "xlabel": (lambda o: o.get_xlabel(), lambda o, s: o.set_xlabel(s)),
+    "ylabel": (lambda o: o.get_ylabel(), lambda o, s: o.set_ylabel(s)),
+}
+
+
+def _content(fig, obj, key, text):
+    """Write `text` over one of the script's texts, remembering the script's own the first time."""
+    # Keep the script's own string the first time (by object and kind of text), then write the
+    # layout's.
+    get, put = _CONTENT[key]
+    fig.__dict__.setdefault("_panelist_content", {}).setdefault(
+        (id(obj), key), (obj, key, get(obj))
+    )
+    put(obj, text)
+
+
+def _figure_texts(fig):
+    """The figure's texts by kind, for the ones no target has to name: fig:suptitle, fig:supxlabel,
+    fig:supylabel, the same for each top-level subfigure (fig:sub0:suptitle, ...), and fig:text0,
+    fig:text1, ... for the other figure texts in drawing order (the layout's own texts left out). A
+    figure has one of each kind, so those keys are stable; fig:text<i> shifts when the script adds a
+    figure text before it."""
+    # Texts found by kind, then the remaining figure texts by their order.
+    out = {}
+
+    def kinds(f, prefix):
+        """Add the suptitle, supxlabel and supylabel of figure or subfigure `f` to `out`, under
+        `prefix` + kind."""
+        for kind in ("suptitle", "supxlabel", "supylabel"):
+            t = getattr(f, "_" + kind, None)  # set by Figure.suptitle and friends; None until then
+            if not isinstance(t, matplotlib.text.Text):
+                # matplotlib keeps the Text object only in that private attribute; should it go,
+                # find the one figure text whose string is the public getter's (get_suptitle, ...):
+                # ambiguous or empty means none
+                said = getattr(f, "get_" + kind, lambda: "")()
+                same = [
+                    x
+                    for x in f.texts
+                    if said and x.get_text() == said and not (x.get_gid() or "").startswith(_GID)
+                ]
+                t = same[0] if len(same) == 1 else None
+            if t is not None:
+                # Found by either route: record it under its kind.
+                out[prefix + kind] = t
+
+    # The figure's own titles, then those of each top-level subfigure.
+    kinds(fig, "fig:")
+    for i, sub in enumerate(fig.subfigs):
+        kinds(sub, f"fig:sub{i}:")
+    # Every other figure text, except the layout's own, numbered in drawing order.
+    taken = {id(t) for t in out.values()}
+    others = [
+        t for t in fig.texts if id(t) not in taken and not (t.get_gid() or "").startswith(_GID)
+    ]
+    out.update((f"fig:text{i}", t) for i, t in enumerate(others))
+    return out
+
+
+def _figure_content(fig, key, text):
+    """Write `text` over the figure text `key` (see _figure_texts); a figure without that text is
+    left as it is."""
+    # A figure that lacks the text (the script changed) gets a warning, not an error.
+    obj = _figure_texts(fig).get(key)
+    if obj is None:
+        warnings.warn(f"layout content {key!r}: this figure draws no such text; left as it is")
+        return
+    # The figure text found: write over it like any other text.
+    _content(fig, obj, "text", text)
+
+
+def _restore_content(fig):
+    """Give every text the layout wrote over its plotting-code string back, before the layout's
+    current content is written again."""
+    for obj, key, text in fig.__dict__.get("_panelist_content", {}).values():
+        _CONTENT[key][1](obj, text)
+
+
+def _hide(fig, obj):
+    """Hide a target the layout removes, remembering the plotting code's visibility the first
+    time."""
+    # Keep the plotting code's visibility once, then hide the target.
+    seen = fig.__dict__.setdefault("_panelist_hidden", {})
+    seen.setdefault(id(obj), (obj, obj.get_visible()))
+    obj.set_visible(False)
+
+
+def _restore_hidden(fig):
+    """Make everything the layout hid as visible (or not) as the plotting code left it, before the
+    layout hides its current set again."""
+    for obj, visible in fig.__dict__.get("_panelist_hidden", {}).values():
+        obj.set_visible(visible)
+
+
+_DASH = {"solid": "-", "dashed": "--", "dotted": ":"}
+_HEADS = {"end": "-|>", "start": "<|-", "both": "<|-|>"}
+
+
+def _owned_shape(fig, key, kind, xy, st):
+    """Create a shape belonging to the current layout, in figure fractions: a line or arrow from
+    (x0, y0) to (x1, y1), or a box or ellipse in (x, y, w, h)."""
+    # The stroke, with black solid 1 pt lines when the style leaves them out.
+    color, lw, ls = (
+        st.get("color", "#000000"),
+        st.get("width_pt", 1.0),
+        _DASH[st.get("dash", "solid")],
+    )
+    # A line between the two points, in figure fractions.
+    if kind == "line":
+        a = matplotlib.lines.Line2D(
+            [xy[0], xy[2]],
+            [xy[1], xy[3]],
+            transform=fig.transFigure,
+            color=color,
+            linewidth=lw,
+            linestyle=ls,
+        )
+    # An arrow between the two points; its head grows with the line width, and it is not shortened
+    # at its ends.
+    elif kind == "arrow":
+        a = matplotlib.patches.FancyArrowPatch(
+            (xy[0], xy[1]),
+            (xy[2], xy[3]),
+            transform=fig.transFigure,
+            arrowstyle=_HEADS[st.get("heads", "end")],
+            mutation_scale=4 + 3 * lw,
+            shrinkA=0,
+            shrinkB=0,
+            color=color,
+            linewidth=lw,
+            linestyle=ls,
+        )
+    # A box or an ellipse in the rect (x, y, w, h); an ellipse is given by its centre and size.
+    else:
+        # Outline and fill (none by default) in figure fractions.
+        kw = {
+            "transform": fig.transFigure,
+            "edgecolor": color,
+            "facecolor": st.get("fill", "none"),
+            "linewidth": lw,
+            "linestyle": ls,
+        }
+        a = (
+            matplotlib.patches.Rectangle((xy[0], xy[1]), xy[2], xy[3], **kw)
+            if kind == "rect"
+            else matplotlib.patches.Ellipse(
+                (xy[0] + xy[2] / 2, xy[1] + xy[3] / 2), xy[2], xy[3], **kw
+            )
+        )
+    # The gid marks it as the layout's own (see _clear_owned_texts).
+    a.set_gid(_GID + key)
+    fig.add_artist(a)
+    return a
+
+
+def _owned_inset(fig, key, inset, parent, region, st):
+    """A box on `parent` around `region` (data [x0, y0, x1, y1]; None: the inset's limits) and two
+    lines from it to the `inset` plot, joining the corners that face each other so the lines never
+    cross. In the plots' own coordinates, so it follows both through moves and crops."""
+    # The stroke, with black solid 0.75 pt lines when the style leaves them out.
+    color, lw, ls = (
+        st.get("color", "#000000"),
+        st.get("width_pt", 0.75),
+        _DASH[st.get("dash", "solid")],
+    )
+    # Without a region, the box marks what the inset plot shows.
+    if region is None:
+        (x0, x1), (y0, y1) = inset.get_xlim(), inset.get_ylim()
+    else:
+        x0, y0, x1, y1 = region
+    # The box in the parent's data coordinates, so it follows the parent's moves and crops.
+    box = matplotlib.patches.Rectangle(
+        (min(x0, x1), min(y0, y1)),
+        abs(x1 - x0),
+        abs(y1 - y0),
+        transform=parent.transData,
+        fill=False,
+        edgecolor=color,
+        linewidth=lw,
+        linestyle=ls,
+    )
+    box.set_gid(_GID + key)
+    fig.add_artist(box)
+    # The region corners and inset corners to join, in order, so the lines do not cross.
+    corners = [(x, y) for x in (x0, x1) for y in (y0, y1)]  # data, on the parent
+    joins = _inset_joins(fig, parent, inset, corners)
+    # Each line runs from the parent's data coordinates to the inset's frame, so both ends follow
+    # their plot.
+    for corner, end in joins:
+        line = matplotlib.patches.ConnectionPatch(
+            xyA=corner,
+            coordsA=parent.transData,
+            xyB=end,
+            coordsB=inset.transAxes,
+            color=color,
+            linewidth=lw,
+            linestyle=ls,
+        )
+        # Every part of the inset shape carries the same gid, so all of it is replaced together.
+        line.set_gid(_GID + key)
+        fig.add_artist(line)
+
+
+_LINESTYLES = {"solid": "-", "dashed": "--", "dotted": ":", "dashdot": "-."}
+
+
+def _inset_joins(fig, parent, inset, corners):
+    """The pairs (region corner in the parent's data coordinates, inset corner as a fraction of
+    its frame) an inset shape joins with lines: the two region corners on the side facing the
+    inset and the two inset corners facing back, each pair sorted along that side so the lines
+    do not cross."""
+    # To choose which corners to join, compare the region and the inset in figure fractions.
+    inv = fig.transFigure.inverted()
+    at = [
+        tuple(inv.transform(parent.transData.transform(c))) for c in corners
+    ]  # the same, figure fractions
+    ib = inset.get_position()
+    # The inset's corners, as fractions of its frame and as figure fractions.
+    ends = [
+        ((fx, fy), (ib.x0 + fx * ib.width, ib.y0 + fy * ib.height))
+        for fx in (0, 1)
+        for fy in (0, 1)
+    ]
+    # From the region's centre to the inset's centre: the larger component says on which side the
+    # inset lies.
+    rx, ry = sum(p[0] for p in at) / 4, sum(p[1] for p in at) / 4
+    dx, dy = ib.x0 + ib.width / 2 - rx, ib.y0 + ib.height / 2 - ry
+    h = abs(dx) >= abs(dy)  # the inset lies beside the region (else above or below it)
+    k = 0 if h else 1  # the figure axis that separates them
+    near = (
+        max if (dx if h else dy) > 0 else min
+    )  # the region's side facing the inset, and the inset's facing back
+    far = min if near is max else max
+    # The two region corners on the side facing the inset and the two inset corners facing back,
+    # each pair sorted along that side, so the lines join them in order and do not cross.
+    side_r = sorted(
+        [i for i in range(4) if at[i][k] == near(p[k] for p in at)], key=lambda i: at[i][1 - k]
+    )
+    side_i = sorted(
+        [i for i in range(4) if ends[i][1][k] == far(e[1][k] for e in ends)],
+        key=lambda i: ends[i][1][1 - k],
+    )
+    # Pair them in order along the side.
+    return [(corners[r], ends[i][0]) for r, i in zip(side_r, side_i)]
+
+
+def _lines_by_key(ax):
+    """Each line of a plot by its key: its label when it has one, unique in the plot; else "#<n>"
+    (drawing order). "#<n>" keys are reserved for that: a label like "#1" counts as no label, so no
+    two lines share a key.
+    """
+    # A label is usable as a key when it is shown in legends (no leading '_'), is not a reserved '#'
+    # key and is unique.
+    labels = [ln.get_label() for ln in ax.lines]
+    usable = lambda lab: not lab.startswith(("_", "#")) and labels.count(lab) == 1  # noqa: E731
+    return {
+        (lab if usable(lab) else f"#{i}"): ln for i, (ln, lab) in enumerate(zip(ax.lines, labels))
+    }
+
+
+def _legend_keys(fig, ax):
+    """The legend keys that stand for a plot's lines, by label: in the plot's own legend and in
+    figure legends."""
+    keys = {}
+    # The plot's legend and every figure and subfigure legend: their line keys (handles with a
+    # marker) by label text.
+    for leg in [ax.get_legend(), *fig.legends, *(lg for sf in fig.subfigs for lg in sf.legends)]:
+        if leg is not None:
+            for text, handle in zip(leg.texts, leg.legend_handles):
+                # Only keys that draw a line or marker (they have set_marker) stand for a line.
+                if hasattr(handle, "set_marker"):
+                    keys.setdefault(text.get_text(), []).append(handle)
+    return keys
+
+
+def _series(fig, ax, per):
+    """A plot's lines one by one (colour, line style and width, marker and its size); the legend key
+    of the same label follows. Through _put, so a setting the layout drops gives the script's value
+    back."""
+    # The plot's lines by key, and every legend key by its label.
+    lines = _lines_by_key(ax)
+    keys = _legend_keys(fig, ax)
+    for key, st in per.items():
+        line = lines.get(key)
+        # A key the plot no longer has (the script changed): warn and go on with the others.
+        if line is None:
+            warnings.warn(f"layout series: the plot has no line {key!r}; left as it is")
+            continue
+        # The line and the legend keys standing for it get the same settings, so the legend matches.
+        for obj in [line, *keys.get(line.get_label(), [])]:
+            # A colour colours the line and its markers alike.
+            if "color" in st:
+                _put(fig, obj, "color", st["color"])
+                # Lines and line keys have markers, which take the colour too.
+                if hasattr(obj, "set_markerfacecolor"):
+                    _put(fig, obj, "markerfacecolor", st["color"])
+                    _put(fig, obj, "markeredgecolor", st["color"])
+            # Line style by name, width, marker ('none': no marker) and marker size.
+            if "linestyle" in st:
+                _put(fig, obj, "linestyle", _LINESTYLES[st["linestyle"]])
+            if "linewidth_pt" in st:
+                _put(fig, obj, "linewidth", st["linewidth_pt"])
+            # 'none' takes the marker away (matplotlib's empty marker).
+            if "marker" in st:
+                _put(fig, obj, "marker", "" if st["marker"] == "none" else st["marker"])
+            if "markersize_pt" in st:
+                _put(fig, obj, "markersize", st["markersize_pt"])
+
+
+def _put(fig, obj, prop, value):
+    """Set obj's `prop` (set_<prop>), remembering the plotting code's value the first time
+    (_restore_look)."""
+    # The first time this property of this object changes, keep the plotting code's value (a copy,
+    # for arrays).
+    seen = fig.__dict__.setdefault("_panelist_look", {})
+    if (id(obj), prop) not in seen:
+        v = getattr(obj, "get_" + prop)()
+        if (
+            prop == "linestyle"
+            and v not in ("-", "None", " ", "")
+            and hasattr(obj, "_unscaled_dash_pattern")
+        ):
+            v = (
+                obj._unscaled_dash_pattern
+            )  # the whole dash pattern: get_linestyle says "--" for any of them
+        seen[(id(obj), prop)] = (obj, prop, v.copy() if hasattr(v, "copy") else v)
+    # Then set the layout's value.
+    getattr(obj, "set_" + prop)(value)
+
+
+def _orig(fig, obj, prop):
+    """The plotting code's own value of obj's `prop`, also while the look has changed it."""
+    # The kept value when the property was changed, else the current one (still the script's).
+    hit = fig.__dict__.get("_panelist_look", {}).get((id(obj), prop))
+    return hit[2] if hit else getattr(obj, "get_" + prop)()
+
+
+def _rc_axis(axis):
+    """The rcParams prefix of an axis's ticks: "x" or "y"; a 3D plot's z axis draws x-type ticks (no
+    ztick.* exists)."""
+    return axis.axis_name if axis.axis_name in ("x", "y") else "x"
+
+
+def _tick_default(axis, which, key):
+    """The value a tick setting has when the plotting code never set it: matplotlib's rcParams
+    default for that axis, tick size (`which`: major or minor) and key (size, width, tickdir,
+    gridOn, label1On, label2On). Needed because an axis only records the tick settings that were set
+    explicitly."""
+    n, rc = _rc_axis(axis), matplotlib.rcParams
+    # Tick length and width per tick size.
+    if key in ("size", "width"):
+        return rc[f"{n}tick.{which}.{key}"]
+    # Tick direction is one setting for major and minor ticks.
+    if key == "tickdir":
+        return rc[f"{n}tick.direction"]
+    # Grid lines are on when the grid is on and its rcParams include this tick size and this axis.
+    if key == "gridOn":
+        return bool(
+            rc["axes.grid"]
+            and rc["axes.grid.which"] in (which, "both")
+            and rc["axes.grid.axis"] in (axis.axis_name, "both")
+        )
+    # label1On and label2On: labels on the first side (bottom, left) or the second (top, right).
+    sides = ("bottom", "top") if n == "x" else ("left", "right")
+    return rc[f"{n}tick.label{sides[0 if key == 'label1On' else 1]}"]
+
+
+def _tick(fig, axis, which, key, value):
+    """Set one tick setting of an axis (its ticks now and later), remembering the plotting code's
+    the first time."""
+    # Keep the plotting code's value of this setting the first time: the one it set, or the default
+    # it got.
+    seen = fig.__dict__.setdefault("_panelist_tick_look", {})
+    if (id(axis), which, key) not in seen:
+        kw = axis._major_tick_kw if which == "major" else axis._minor_tick_kw
+        seen[(id(axis), which, key)] = (
+            axis,
+            which,
+            key,
+            kw[key] if key in kw else _tick_default(axis, which, key),
+        )
+    # Then set it for the axis's ticks, present and future.
+    axis.set_tick_params(which=which, **{key: value})
+
+
+def _restore_look(fig):
+    """Give back every tick setting and artist property the look and series settings changed, so a
+    removed look setting shows the plotting code's value again."""
+    # Tick settings first, then the properties set through _put.
+    for axis, which, key, v in fig.__dict__.get("_panelist_tick_look", {}).values():
+        axis.set_tick_params(which=which, **{key: v})
+    for obj, prop, v in fig.__dict__.get("_panelist_look", {}).values():
+        getattr(obj, "set_" + prop)(v)
+
+
+def _remember_tickers(fig, axis):
+    """The plotting code's locators and formatter of an axis, kept once (ticks and scales change
+    them)."""
+    fig.__dict__.setdefault("_panelist_tickers", {}).setdefault(
+        id(axis),
+        (axis, axis.get_major_locator(), axis.get_major_formatter(), axis.get_minor_locator()),
+    )
+
+
+def _scale(fig, ax, name, scale):
+    """A plot axis's scale, remembering the plotting code's scale, limits, locators and formatter
+    before the first change (set_*scale replaces the locators and may move the limits)."""
+    # A plot without this axis (a z axis on a 2D plot): warn and skip.
+    axis = getattr(ax, name + "axis", None)
+    if axis is None:
+        warnings.warn(f"layout ticks: this plot has no {name} axis; its scale is left as it is")
+        return
+    # Keep the locators and formatter, which a new scale replaces.
+    _remember_tickers(fig, axis)
+    seen = fig.__dict__.setdefault("_panelist_scales", {})
+    if id(axis) not in seen:  # the scale object itself: it carries symlog's linthresh, log's base
+        own = getattr(axis, "_scale", None) or axis.get_scale()
+        seen[id(axis)] = (
+            ax,
+            name,
+            own,
+            tuple(getattr(ax, f"get_{name}lim")()),
+            getattr(ax, f"get_autoscale{name}_on")(),
+        )
+    # Change the scale only when it differs, so an unchanged layout resets nothing.
+    if axis.get_scale() != scale:
+        getattr(ax, f"set_{name}scale")(scale)
+
+
+def _restore_scales(fig):
+    """Give every axis whose scale the layout changed its plotting-code scale back, with its
+    locators, formatter, limits and autoscale setting (changing a scale replaces the locators and
+    may move the limits).
+    """
+    tickers = fig.__dict__.get("_panelist_tickers", {})
+    # Put the script's own scale object back when it was replaced, so its parameters come back with
+    # it.
+    for ax, name, scale, lim, auto in fig.__dict__.get("_panelist_scales", {}).values():
+        axis = getattr(ax, name + "axis")
+        if getattr(axis, "_scale", None) is not scale and axis.get_scale() != scale:
+            getattr(ax, f"set_{name}scale")(scale)
+        if id(axis) in tickers:  # set_*scale put the scale's defaults in: the script's back
+            _, major, formatter, minor = tickers[id(axis)]
+            axis.set_major_locator(major)
+            axis.set_major_formatter(formatter)
+            axis.set_minor_locator(minor)
+        # Last, the limits and autoscale setting the script had.
+        getattr(ax, f"set_{name}lim")(lim)
+        getattr(ax, f"set_autoscale{name}_on")(auto)
+
+
+def _ticks(fig, ax, name, spec):
+    """One plot axis's ticks (see AGENTS.md, `ticks`), remembering the plotting code's locators and
+    formatter first."""
+    axis = getattr(ax, name + "axis", None)  # xaxis, yaxis, zaxis (a 3D plot)
+    if axis is None:
+        warnings.warn(f"layout ticks: this plot has no {name} axis; left as it is")
+        return
+    T = matplotlib.ticker
+    # Keep the plotting code's locators and formatter, then set where ticks go.
+    _remember_tickers(fig, axis)
+    # Where major ticks go: at these values, every `step`, or at most `max_n` of them.
+    if "at" in spec:
+        axis.set_major_locator(T.FixedLocator(spec["at"]))
+    elif "step" in spec:
+        axis.set_major_locator(T.MultipleLocator(spec["step"]))
+    elif "max_n" in spec:  # at most N ticks: N - 1 intervals
+        axis.set_major_locator(T.MaxNLocator(nbins=spec["max_n"] - 1))
+    # How tick labels are written: a format, or decimals alone.
+    fmt, d = spec.get("format"), spec.get("decimals")
+    if fmt in (
+        "percent",
+        "fraction_percent",
+    ):  # data already in percent (25 -> 25%), or fractions (0.25 -> 25%)
+        axis.set_major_formatter(
+            T.PercentFormatter(xmax=100 if fmt == "percent" else 1, decimals=d)
+        )
+    # Scientific notation: always a power-of-ten factor, written in math text.
+    elif fmt == "sci":
+        f = T.ScalarFormatter(useMathText=True)
+        f.set_powerlimits((0, 0))
+        axis.set_major_formatter(f)
+    # A thousands separator, with the given decimals (none by default).
+    elif fmt == "thousands":
+        axis.set_major_formatter(T.StrMethodFormatter("{x:,.%df}" % (d or 0)))
+    # Decimals alone: a fixed number of decimals.
+    elif d is not None:
+        axis.set_major_formatter(T.StrMethodFormatter("{x:.%df}" % d))
+    # Minor ticks on (matplotlib chooses them) or off.
+    if "minor" in spec:
+        axis.set_minor_locator(T.AutoMinorLocator() if spec["minor"] else T.NullLocator())
+    # Labels per side, for major and minor ticks: the first side (bottom, left) or the second (top,
+    # right).
+    for side, on in spec.get("labels", {}).items():
+        key = "label1On" if side in ("bottom", "left") else "label2On"
+        for which in ("major", "minor"):
+            _tick(fig, axis, which, key, on)
+    if "rotation" in spec:  # tick labels of this axis only (a role's rotation would turn both)
+        for which in ("major", "minor"):
+            _tick(fig, axis, which, "labelrotation", spec["rotation"])
+
+
+def _restore_ticks(fig):
+    """Give every axis whose ticks the layout changed its plotting-code locators and formatter
+    back."""
+    # Every axis whose ticks or scale changed gets the plotting code's tickers back.
+    for axis, major, formatter, minor in fig.__dict__.get("_panelist_tickers", {}).values():
+        axis.set_major_locator(major)
+        axis.set_major_formatter(formatter)
+        axis.set_minor_locator(minor)
+
+
+def _plots(fig, exclude=()):
+    """Every plot in the figure (and its subfigures), colorbars left out."""
+    # Every Axes (also in subfigures) except colorbars, which matplotlib marks with `_colorbar`, and
+    # the excluded ones.
+    ex = {id(a) for a in exclude}
+    return [
+        a
+        for a in fig.findobj(matplotlib.axes.Axes)
+        if not hasattr(a, "_colorbar") and id(a) not in ex
+    ]
+
+
+def _axes_look(fig, ax, s):
+    """Apply one look spec `s` to one plot: line, spine and tick widths, tick length and direction,
+    which spines show, bar edges, the colour map, and Show/Hide for titles, axis labels, tick
+    labels, the legend, grid lines and colorbars. Each change goes through _put or _tick, which
+    remember the plotting code's value for _restore_look."""
+    # Line, spine and tick strokes; then bar edges and the colour map; then what is shown.
+    _look_strokes(fig, ax, s)
+    _look_fills(fig, ax, s)
+    # Show or hide each kind of element; a kind the spec does not name stays as the script drew it.
+    _look_shown(fig, ax, s.get("show", {}))
+
+
+def _look_strokes(fig, ax, s):
+    """Apply a look spec's strokes to one plot: line width (legend keys too), which spines show
+    and their width, tick length, width and direction."""
+    # Line width of the plot's lines, and of its legend's line keys so they match.
+    if "line_width_pt" in s:
+        leg = ax.get_legend()
+        keys = [
+            h
+            for h in (leg.legend_handles if leg is not None else [])
+            if isinstance(h, matplotlib.lines.Line2D)
+        ]
+        for line in (*ax.lines, *keys):  # the legend's keys too, so they match
+            _put(fig, line, "linewidth", s["line_width_pt"])
+    # Which spines show, and their width.
+    for side, sp in ax.spines.items():
+        if side in s.get("spines", {}):
+            _put(fig, sp, "visible", s["spines"][side])
+        # Spine width applies to every side, shown or not.
+        if "spine_width_pt" in s:
+            _put(fig, sp, "linewidth", s["spine_width_pt"])
+    # Tick length (major ticks only, so minor ticks stay shorter), width and direction, for both
+    # kinds of ticks.
+    for axis in (ax.xaxis, ax.yaxis):
+        for which in ("major", "minor"):
+            if "tick_length_pt" in s and which == "major":
+                _tick(fig, axis, which, "size", s["tick_length_pt"])
+            # Tick width and direction for both kinds of ticks.
+            if "tick_width_pt" in s:
+                _tick(fig, axis, which, "width", s["tick_width_pt"])
+            if "tick_direction" in s:
+                _tick(fig, axis, which, "tickdir", s["tick_direction"])
+
+
+def _look_fills(fig, ax, s):
+    """Apply a look spec's bar edges (bar charts only) and colour map (colour-mapped data, whose
+    colorbars follow) to one plot."""
+    # Edges of the bars of every bar chart in the plot.
+    if "bar_edge_color" in s or "bar_edge_width_pt" in s:
+        # Only bar charts: other patches (the frame, a filled area) keep their edges.
+        for c in ax.containers:
+            if isinstance(c, matplotlib.container.BarContainer):
+                for p in c.patches:
+                    # Each bar's edge colour and width, when given.
+                    if "bar_edge_color" in s:
+                        _put(fig, p, "edgecolor", s["bar_edge_color"])
+                    if "bar_edge_width_pt" in s:
+                        _put(fig, p, "linewidth", s["bar_edge_width_pt"])
+    if "colormap" in s:  # colour-mapped data; its colorbar follows its mappable
+        cmap = matplotlib.colors.LinearSegmentedColormap.from_list(
+            s["colormap"]["name"], s["colormap"]["colors"]
+        )
+        for m in _mapped(ax):
+            _put(fig, m, "cmap", cmap)
+
+
+def _look_shown(fig, ax, show):
+    """Show or hide each kind of element of one plot that `show` names: titles, axis labels, tick
+    labels, the legend, grid lines and colorbars."""
+    if "title" in show:
+        # All three titles an Axes can have.
+        for tx in (ax.title, getattr(ax, "_left_title", None), getattr(ax, "_right_title", None)):
+            if tx is not None:
+                _put(fig, tx, "visible", show["title"])
+    # The label of the x and y axes.
+    if "axis_labels" in show:
+        for axis in (ax.xaxis, ax.yaxis):
+            _put(fig, axis.label, "visible", show["axis_labels"])
+    # Tick labels: showing them turns on the first side's labels; hiding them hides both sides and
+    # the offset text.
+    if "tick_labels" in show:
+        for axis in (ax.xaxis, ax.yaxis):
+            for which in ("major", "minor"):
+                _tick(fig, axis, which, "label1On", show["tick_labels"])
+                # Hiding also hides the second side's labels; showing leaves that side as the script
+                # set it.
+                if not show["tick_labels"]:
+                    _tick(fig, axis, which, "label2On", False)
+            _put(fig, axis.get_offset_text(), "visible", show["tick_labels"])
+    if "legend" in show and ax.get_legend() is not None:
+        _put(fig, ax.get_legend(), "visible", show["legend"])
+    # Grid lines at the major ticks.
+    if "grid" in show:
+        for axis in (ax.xaxis, ax.yaxis):
+            _tick(fig, axis, "major", "gridOn", show["grid"])
+    # The colorbars drawn for this plot's images and collections.
+    if "colorbar" in show:
+        # A colorbar belongs to the image or collection it was drawn for.
+        for m in (*ax.images, *ax.collections):
+            cb = getattr(m, "colorbar", None)
+            if cb is not None:
+                _put(fig, cb.ax, "visible", show["colorbar"])
+
+
+def _mapped(ax):
+    """What a plot draws through a colour map: images, and collections coloured by their values (a
+    heatmap's mesh, a colour-coded scatter)."""
+    return [m for m in (*ax.images, *ax.collections) if m.get_array() is not None]
+
+
+def _look(fig, base, own):
+    """The figure's look on every plot; a plot a panel overrides gets its merged spec instead."""
+    # Every plot gets the figure's spec, or its panel's merged spec when it has one.
+    own = {id(ax): spec for ax, spec in own}
+    for ax in _plots(fig):
+        _axes_look(fig, ax, own.get(id(ax), base))
+
+
+def _key(c):
+    """A series colour as a key: its hue and lightness, so a desaturated copy (seaborn's bars) is
+    the same series while a light and a dark colour of one hue (paired palettes) are two. None for
+    greys, black and white (not series).
+    """
+    # A colour with almost no saturation (a grey, black or white) is not a series colour.
+    r, g, b = matplotlib.colors.to_rgb(c)
+    hi, lo = max(r, g, b), min(r, g, b)
+    if hi - lo < 0.08:
+        return None
+    return (
+        round(float(matplotlib.colors.rgb_to_hsv((r, g, b))[0]), 2),
+        round((hi + lo) / 2, 2),
+    )  # 2 decimals: hex rounding stays in
+
+
+def _paintable(ax):
+    """What a plot draws in its series' colours, in drawing order: lines, patches, and collections
+    not on a colormap."""
+    # Skip the frame (spines and background patch): only what the data draws is a series.
+    for a in ax.get_children():
+        if isinstance(a, matplotlib.spines.Spine) or a is ax.patch:
+            continue
+        # Lines and patches always carry a series colour.
+        if isinstance(a, (matplotlib.lines.Line2D, matplotlib.patches.Patch)):
+            yield a
+        # A collection only when it is not coloured by its values (those follow a colour map
+        # instead).
+        elif isinstance(a, matplotlib.collections.Collection) and a.get_array() is None:
+            yield a
+
+
+def _colors_of(fig, a):
+    """The plotting code's colours of one drawn artist, for telling its series apart: a line's
+    colour, a patch's fill (its edge when it is not filled), a collection's face colours (its edge
+    colours when it has no faces).
+    """
+    # A line: its colour. A patch: its fill, or its edge when not filled.
+    if isinstance(a, matplotlib.lines.Line2D):
+        return [_orig(fig, a, "color")]
+    if isinstance(a, matplotlib.patches.Patch):
+        return [_orig(fig, a, "facecolor") if a.get_fill() else _orig(fig, a, "edgecolor")]
+    # A collection: its face colours, or its edge colours when it has no faces.
+    fc = _orig(fig, a, "facecolor")
+    return list(fc) if len(fc) else list(_orig(fig, a, "edgecolor"))
+
+
+def _series_keys(fig, axes):
+    """The distinct series colours of these plots, in drawing order (the script's own colours)."""
+    # Each colour's key, once, in the order the artists are drawn.
+    keys = []
+    for ax in axes:
+        for a in _paintable(ax):
+            for c in _colors_of(fig, a):
+                # Greys, black and white are not series.
+                k = _key(c)
+                if k is not None and k not in keys:
+                    keys.append(k)
+    return keys
+
+
+def _paint(fig, a, new):
+    """Recolour `a` through `new` (series key -> rgb), keeping each colour's alpha."""
+
+    def swap(c):
+        """The new colour for colour `c` (its alpha kept), or None when `c` is not one of the series
+        being recoloured."""
+        k = _key(c)
+        return None if k not in new else (*new[k], matplotlib.colors.to_rgba(c)[3])
+
+    # A line or patch: each colour property that holds a series colour takes its new colour.
+    if isinstance(a, (matplotlib.lines.Line2D, matplotlib.patches.Patch)):
+        # A line's colour and marker colours, or a patch's face and edge; each from the script's
+        # value, so a second apply recolours the same series.
+        props = (
+            ("color", "markerfacecolor", "markeredgecolor")
+            if isinstance(a, matplotlib.lines.Line2D)
+            else ("facecolor", "edgecolor")
+        )
+        for prop in props:
+            c = swap(_orig(fig, a, prop))
+            if c is not None:
+                _put(fig, a, prop, c)
+    # A collection: colours one per element; those of a series change, the others keep their own.
+    elif isinstance(a, matplotlib.collections.Collection):
+        for prop in ("facecolor", "edgecolor"):
+            old = _orig(fig, a, prop)
+            # Change the property only when at least one element is a series colour.
+            cs = [swap(c) for c in old]
+            if any(c is not None for c in cs):
+                _put(fig, a, prop, [c if c is not None else tuple(o) for c, o in zip(cs, old)])
+
+
+def _recolor(fig, colors, axes, exclude=()):
+    """A palette on these plots (None: every plot but `exclude`, and the figure's own legends): the
+    n-th series colour in drawing order becomes the palette's n-th, the palette repeating (with a
+    warning) when it has fewer colours.
+    """
+    # With no plots given, the palette is the figure's: every plot not excluded, and every figure
+    # legend.
+    legends = []
+    if axes is None:
+        axes = _plots(fig, exclude)
+        legends = [leg for f in fig.findobj(matplotlib.figure.FigureBase) for leg in f.legends]
+    # The n-th series colour takes the n-th palette colour; a short palette repeats.
+    keys = _series_keys(fig, axes)
+    if len(keys) > len(colors):
+        warnings.warn(
+            f"panelist: {len(keys)} colour groups but the palette has {len(colors)} colours; colours repeat",
+            stacklevel=3,
+        )
+    # Series key -> its new colour, in drawing order.
+    new = {k: matplotlib.colors.to_rgb(colors[i % len(colors)]) for i, k in enumerate(keys)}
+    # Recolour what each plot draws, then every legend key concerned so the legends match.
+    for ax in axes:
+        for a in _paintable(ax):
+            _paint(fig, a, new)
+        if ax.get_legend() is not None:
+            # The plot's own legend is recoloured with the plots.
+            legends.append(ax.get_legend())
+    for leg in legends:
+        for h in leg.legend_handles:
+            if h is not None:
+                _paint(fig, h, new)

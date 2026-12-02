@@ -1,0 +1,96 @@
+{
+ "panelist": 1,
+ "source": {
+  "adapter": "../testbed_figure.py"
+ },
+ "page": {
+  "width_mm": 182.9,
+  "height_mm": 259.1
+ },
+ "targets": {
+  "a.legend": {
+   "type": "Legend"
+  },
+  "a.note": {
+   "type": "Text"
+  },
+  "a": {
+   "type": "Axes"
+  },
+  "b.cbar": {
+   "type": "Axes"
+  },
+  "b": {
+   "type": "Axes"
+  },
+  "c.legend": {
+   "type": "Legend"
+  },
+  "c": {
+   "type": "Axes"
+  },
+  "d": {
+   "type": "Axes"
+  },
+  "d.bars": {
+   "type": "Axes"
+  },
+  "e.figlegend": {
+   "type": "Legend"
+  },
+  "e": {
+   "type": "Axes"
+  },
+  "e.twin": {
+   "type": "Axes"
+  },
+  "f": {
+   "type": "Axes"
+  },
+  "f.inset": {
+   "type": "Axes"
+  },
+  "g": {
+   "type": "Axes"
+  },
+  "h.symlog": {
+   "type": "Axes"
+  },
+  "h.logit": {
+   "type": "Axes"
+  },
+  "i.cbar": {
+   "type": "Axes"
+  },
+  "i.left": {
+   "type": "Axes"
+  },
+  "i.right": {
+   "type": "Axes"
+  },
+  "letter_a": {
+   "type": "Text"
+  },
+  "letter_b": {
+   "type": "Text"
+  },
+  "letter_c": {
+   "type": "Text"
+  },
+  "letter_d": {
+   "type": "Text"
+  },
+  "letter_e": {
+   "type": "Text"
+  },
+  "letter_f": {
+   "type": "Text"
+  },
+  "letter_g": {
+   "type": "Text"
+  },
+  "letter_h": {
+   "type": "Text"
+  }
+ }
+}

@@ -1,0 +1,76 @@
+{
+ "name": "PLOS ONE",
+ "description": "Arial, all text within the guide's 8-12 pt (\"Use only Arial, Times, or Symbol font in 8-12 point\"): 8 pt ticks, legends and notes, 9 pt axis labels, 10 pt bold titles, 12 pt bold panel letters (sizes within 8-12 pt are panelist's choice). Text column and full page width.",
+ "source": "https://journals.plos.org/plosone/s/figures",
+ "checked": "2026-11-26",
+ "roles": {
+  "panel_letter": {
+   "size": 12,
+   "weight": "bold",
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  },
+  "title": {
+   "size": 10,
+   "weight": "bold",
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  },
+  "axis_label": {
+   "size": 9,
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  },
+  "tick_label": {
+   "size": 8,
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  },
+  "legend": {
+   "size": 8,
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  },
+  "legend_title": {
+   "size": 8,
+   "weight": "bold",
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  },
+  "annotation": {
+   "size": 8,
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  }
+ },
+ "page": {
+  "widths_mm": {
+   "Text column": 132,
+   "Full page": 190.5
+  },
+  "max_height_mm": 222.3,
+  "source": "https://journals.plos.org/plosone/s/figures",
+  "checked": "2026-11-17"
+ },
+ "rules": {
+  "min_text_pt": 8,
+  "max_text_pt": 12,
+  "source": "https://journals.plos.org/plosone/s/figures",
+  "checked": "2026-11-26",
+  "comment": "\"Use only Arial, Times, or Symbol font in 8-12 point.\""
+ }
+}

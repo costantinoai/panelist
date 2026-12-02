@@ -1,0 +1,95 @@
+"""`panelist compile` writes only generated modules: never over a script or any other file, never
+two layouts to one module, and a file or a folder is checked whole before anything is written."""
+
+import copy
+import json
+
+import pytest
+
+from panelist.cli import main
+from panelist.compiler import compile_document, document_sha256
+from panelist.document import LayoutDocumentError, validate
+
+
+def _doc(**extra):
+    return {
+        "panelist": 1,
+        "page": {"width_mm": 152.4, "height_mm": 101.6},
+        "targets": {"a": {"type": "Axes"}},
+        **extra,
+    }
+
+
+def test_compile_never_replaces_the_plotting_script(tmp_path):
+    script = tmp_path / "fig.py"
+    script.write_text("# plotting script\n")
+    (tmp_path / "fig.layout.json").write_text(json.dumps(_doc(source={"adapter": "fig.py"})))
+    assert main(["compile", str(tmp_path / "fig.layout.json"), "-o", str(script)]) == 1
+    assert script.read_text() == "# plotting script\n"
+
+
+def test_compile_never_replaces_another_file_at_the_default_name(tmp_path):
+    own = tmp_path / "fig_layout.py"
+    own.write_text("print('mine')\n")
+    (tmp_path / "fig.layout.json").write_text(json.dumps(_doc()))
+    assert main(["compile", str(tmp_path / "fig.layout.json")]) == 1
+    assert own.read_text() == "print('mine')\n"
+
+
+def test_compile_replaces_its_own_earlier_module(tmp_path):
+    p = tmp_path / "fig.layout.json"
+    p.write_text(json.dumps(_doc()))
+    assert main(["compile", str(p)]) == 0
+    p.write_text(json.dumps(_doc(page={"width_mm": 100, "height_mm": 50})))
+    assert main(["compile", str(p)]) == 0
+    assert "PAGE_MM = (100.0, 50.0)" in (tmp_path / "fig_layout.py").read_text()
+
+
+def test_compile_output_is_a_py_file(tmp_path):
+    p = tmp_path / "fig.layout.json"
+    p.write_text(json.dumps(_doc()))
+    assert main(["compile", str(p), "-o", str(tmp_path / "fig.txt")]) == 1
+    assert not (tmp_path / "fig.txt").exists()
+
+
+def test_two_layouts_with_one_module_name_are_refused(tmp_path):
+    home = tmp_path / "panelist-layouts"
+    home.mkdir()
+    for name, width in (("fig.alt", 100), ("fig_alt", 120)):
+        (home / f"{name}.layout.json").write_text(
+            json.dumps(_doc(page={"width_mm": width, "height_mm": 50}))
+        )
+    assert main(["compile", str(home)]) == 1
+    assert not list(tmp_path.glob("*.py"))
+
+
+def test_a_folder_with_a_blocked_destination_writes_nothing(tmp_path):
+    for name in ("a", "z"):
+        (tmp_path / f"{name}.layout.json").write_text(json.dumps(_doc()))
+    (tmp_path / "z_layout.py").mkdir()
+    assert main(["compile", str(tmp_path)]) == 1
+    assert (
+        not (tmp_path / "a_layout.py").exists() and not (tmp_path / "panelist_runtime.py").exists()
+    )
+
+
+@pytest.mark.parametrize("name", ["class", "import", "1x", "a-b"])
+def test_runtime_names_that_cannot_be_imported(tmp_path, name):
+    p = tmp_path / "fig.layout.json"
+    p.write_text(json.dumps(_doc()))
+    assert main(["compile", str(p), "--runtime", name]) == 1
+    assert not list(tmp_path.glob("*.py"))
+
+
+def test_same_content_same_bytes_whatever_the_target_order():
+    a = _doc(targets={"b": {"type": "Axes"}, "a": {"type": "Axes"}})
+    b = copy.deepcopy(a)
+    b["targets"] = dict(reversed(list(a["targets"].items())))
+    assert document_sha256(a) == document_sha256(b)
+    assert compile_document(a) == compile_document(b)
+
+
+@pytest.mark.parametrize("width", [1e-12, 0.5, 6000])
+def test_page_sides_out_of_range(width):
+    with pytest.raises(LayoutDocumentError, match="page side"):
+        validate(_doc(page={"width_mm": width, "height_mm": 100}))

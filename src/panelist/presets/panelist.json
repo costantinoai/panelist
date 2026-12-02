@@ -1,0 +1,30 @@
+{
+ "name": "panelist default",
+ "description": "Compact print sizes in the script's own font: bold 8 pt titles, 7 pt axis labels, 6 pt ticks and legends, bold 9 pt panel letters.",
+ "roles": {
+  "title": {
+   "size": 8,
+   "weight": "bold"
+  },
+  "axis_label": {
+   "size": 7
+  },
+  "tick_label": {
+   "size": 6
+  },
+  "legend": {
+   "size": 6
+  },
+  "legend_title": {
+   "size": 6,
+   "weight": "bold"
+  },
+  "annotation": {
+   "size": 6
+  },
+  "panel_letter": {
+   "size": 9,
+   "weight": "bold"
+  }
+ }
+}

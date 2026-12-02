@@ -1,0 +1,817 @@
+{
+ "panelist": 1,
+ "source": {
+  "adapter": "../testbed_figure.py"
+ },
+ "page": {
+  "width_mm": 174.77,
+  "height_mm": 259.61
+ },
+ "targets": {
+  "a.legend": {
+   "type": "Legend"
+  },
+  "a.note": {
+   "type": "Text"
+  },
+  "a": {
+   "type": "Axes"
+  },
+  "b.cbar": {
+   "type": "Axes"
+  },
+  "b": {
+   "type": "Axes"
+  },
+  "c.legend": {
+   "type": "Legend"
+  },
+  "c": {
+   "type": "Axes"
+  },
+  "d": {
+   "type": "Axes"
+  },
+  "d.bars": {
+   "type": "Axes"
+  },
+  "e.figlegend": {
+   "type": "Legend"
+  },
+  "e": {
+   "type": "Axes"
+  },
+  "e.twin": {
+   "type": "Axes"
+  },
+  "f": {
+   "type": "Axes"
+  },
+  "f.inset": {
+   "type": "Axes"
+  },
+  "g": {
+   "type": "Axes"
+  },
+  "h.symlog": {
+   "type": "Axes"
+  },
+  "h.logit": {
+   "type": "Axes"
+  },
+  "i.cbar": {
+   "type": "Axes"
+  },
+  "i.left": {
+   "type": "Axes"
+  },
+  "i.right": {
+   "type": "Axes"
+  },
+  "letter_a": {
+   "type": "Text",
+   "role": "panel_letter"
+  },
+  "letter_b": {
+   "type": "Text",
+   "role": "panel_letter"
+  },
+  "letter_c": {
+   "type": "Text",
+   "role": "panel_letter"
+  },
+  "letter_d": {
+   "type": "Text",
+   "role": "panel_letter"
+  },
+  "letter_e": {
+   "type": "Text",
+   "role": "panel_letter"
+  },
+  "letter_f": {
+   "type": "Text",
+   "role": "panel_letter"
+  },
+  "letter_g": {
+   "type": "Text",
+   "role": "panel_letter"
+  },
+  "letter_h": {
+   "type": "Text",
+   "role": "panel_letter"
+  }
+ },
+ "comment": "The testbed's full layout: every layout key at least once (tests/test_testbed.py keeps it so). The panels sit in one layout grid made in the editor (G, drag, fit).",
+ "layout_engine": "none",
+ "preset": "nature",
+ "frame": {
+  "offset_mm": [
+   -0.06,
+   -0.06
+  ]
+ },
+ "place": [
+  {
+   "target": "f",
+   "rect_mm": [
+    116.6,
+    117.1,
+    46.8,
+    40.6
+   ]
+  },
+  {
+   "target": "a",
+   "rect_mm": [
+    24.42,
+    12.15,
+    46.73,
+    35.74
+   ]
+  },
+  {
+   "target": "h.logit",
+   "rect_mm": [
+    152.12,
+    175.75,
+    29.7,
+    27.09
+   ]
+  },
+  {
+   "target": "i.left",
+   "rect_mm": [
+    25.48,
+    224.7,
+    56.22,
+    24.82
+   ]
+  },
+  {
+   "target": "i.right",
+   "rect_mm": [
+    83.82,
+    224.7,
+    56.22,
+    24.82
+   ]
+  },
+  {
+   "target": "h.symlog",
+   "rect_mm": [
+    113.33,
+    175.75,
+    29.7,
+    27.09
+   ]
+  },
+  {
+   "target": "d",
+   "rect_mm": [
+    113.74,
+    67.33,
+    68.08,
+    21.02
+   ]
+  },
+  {
+   "target": "b.cbar",
+   "rect_mm": [
+    166.97,
+    12.15,
+    7.01,
+    35.74
+   ]
+  },
+  {
+   "target": "i.cbar",
+   "rect_mm": [
+    145.77,
+    227.18,
+    17.18,
+    19.86
+   ]
+  },
+  {
+   "target": "g",
+   "rect_mm": [
+    24.42,
+    175.75,
+    46.73,
+    35.74
+   ]
+  },
+  {
+   "target": "d.bars",
+   "rect_mm": [
+    113.74,
+    96.06,
+    68.08,
+    7.01
+   ]
+  },
+  {
+   "target": "c",
+   "rect_mm": [
+    24.42,
+    67.33,
+    46.73,
+    35.74
+   ]
+  },
+  {
+   "target": "f.inset",
+   "rect_mm": [
+    137.53,
+    113.27,
+    24.48,
+    13.69
+   ]
+  },
+  {
+   "target": "e.twin",
+   "rect_mm": [
+    24.42,
+    116.37,
+    46.72,
+    41.09
+   ]
+  },
+  {
+   "target": "e",
+   "rect_mm": [
+    24.42,
+    116.37,
+    46.72,
+    41.09
+   ]
+  },
+  {
+   "target": "b",
+   "rect_mm": [
+    116.7,
+    12.15,
+    46.73,
+    35.74
+   ]
+  }
+ ],
+ "offsets": {
+  "c.legend": [
+   -1.0,
+   0.0
+  ]
+ },
+ "groups": {
+  "panel_a": {
+   "members": [
+    "a",
+    "a.legend",
+    "a.note",
+    "letter_a"
+   ],
+   "translate_mm": [
+    -4.49,
+    -1.18
+   ]
+  },
+  "panel_b": {
+   "members": [
+    "b",
+    "b.cbar",
+    "letter_b"
+   ],
+   "translate_mm": [
+    -15.23,
+    -1.02
+   ]
+  },
+  "panel_c": {
+   "members": [
+    "c",
+    "c.legend",
+    "letter_c"
+   ],
+   "translate_mm": [
+    -2.06,
+    -2.2
+   ]
+  },
+  "panel_d": {
+   "members": [
+    "d",
+    "d.bars",
+    "letter_d"
+   ],
+   "translate_mm": [
+    -12.26,
+    -2.19
+   ]
+  },
+  "panel_e": {
+   "members": [
+    "e",
+    "e.twin",
+    "letter_e"
+   ],
+   "translate_mm": [
+    -1.2,
+    -3.15
+   ]
+  },
+  "panel_f": {
+   "members": [
+    "f",
+    "f.inset",
+    "letter_f"
+   ],
+   "translate_mm": [
+    -13.88,
+    -3.02
+   ]
+  },
+  "panel_g": {
+   "members": [
+    "g",
+    "letter_g"
+   ],
+   "translate_mm": [
+    -10.02,
+    -4.78
+   ]
+  },
+  "h_plots": {
+   "members": [
+    "h.symlog",
+    "h.logit"
+   ]
+  },
+  "panel_h": {
+   "members": [
+    "h_plots",
+    "letter_h"
+   ],
+   "translate_mm": [
+    -10.78,
+    -4.89
+   ]
+  },
+  "panel_i": {
+   "members": [
+    "i.left",
+    "i.right",
+    "i.cbar"
+   ],
+   "translate_mm": [
+    -0.06,
+    -0.06
+   ]
+  }
+ },
+ "styles": {
+  "roles": {
+   "title": {
+    "size": 7,
+    "weight": "bold"
+   }
+  },
+  "all_text": true,
+  "apply_to": [
+   "a",
+   "c"
+  ]
+ },
+ "overrides": [
+  {
+   "target": "c",
+   "role": "title",
+   "color": "#aa0000"
+  },
+  {
+   "target": "letter_c",
+   "color": "#222222"
+  }
+ ],
+ "texts": [
+  {
+   "id": "label_peak",
+   "text": "peak",
+   "anchor": {
+    "target": "a",
+    "point": [
+     0.12,
+     0.97
+    ]
+   },
+   "role": "annotation",
+   "color": "#225588",
+   "box": {
+    "fill": "#ffffff",
+    "edge": "#225588",
+    "pad_mm": 0.5
+   }
+  },
+  {
+   "id": "note_e",
+   "text": "target",
+   "at_mm": [
+    68.0,
+    128.5
+   ],
+   "follow": "panel_e",
+   "ha": "right",
+   "color": "#777777"
+  }
+ ],
+ "shapes": [
+  {
+   "id": "threshold_e",
+   "kind": "line",
+   "points_mm": [
+    [
+     26.4,
+     130.0
+    ],
+    [
+     69.0,
+     130.0
+    ]
+   ],
+   "follow": "panel_e",
+   "style": {
+    "color": "#777777",
+    "width_pt": 0.6,
+    "dash": "dashed"
+   }
+  },
+  {
+   "id": "arrow_c",
+   "kind": "arrow",
+   "points_mm": [
+    [
+     47.9,
+     74.6
+    ],
+    [
+     39.9,
+     81.4
+    ]
+   ],
+   "follow": "panel_c",
+   "style": {
+    "color": "#333333",
+    "width_pt": 0.6,
+    "heads": "end"
+   }
+  },
+  {
+   "id": "box_peak",
+   "kind": "rect",
+   "rect_mm": [
+    24.4,
+    13.7,
+    6.0,
+    8.0
+   ],
+   "follow": "panel_a",
+   "style": {
+    "color": "#225588",
+    "width_pt": 0.6,
+    "dash": "dotted"
+   }
+  },
+  {
+   "id": "ring_plateau",
+   "kind": "ellipse",
+   "rect_mm": [
+    148.1,
+    14.8,
+    18.0,
+    10.0
+   ],
+   "follow": "panel_b",
+   "style": {
+    "color": "#aa0000",
+    "width_pt": 0.6
+   }
+  },
+  {
+   "id": "zoom_f",
+   "kind": "inset",
+   "inset": "f.inset",
+   "parent": "f",
+   "region": [
+    2.0,
+    -0.6,
+    5.0,
+    0.85
+   ],
+   "style": {
+    "color": "#666666",
+    "width_pt": 0.5
+   }
+  }
+ ],
+ "views": {
+  "b": {
+   "xlim": [
+    1.0,
+    1000.0
+   ],
+   "typed": true
+  }
+ },
+ "ticks": {
+  "c": {
+   "y": {
+    "format": "percent",
+    "decimals": 0
+   }
+  },
+  "e": {
+   "y": {
+    "format": "thousands"
+   }
+  },
+  "e.twin": {
+   "y": {
+    "format": "sci"
+   }
+  },
+  "h.symlog": {
+   "x": {
+    "at": [
+     -100,
+     0,
+     100,
+     1000
+    ]
+   }
+  },
+  "a": {
+   "x": {
+    "step": 2,
+    "minor": true
+   }
+  },
+  "g": {
+   "z": {
+    "max_n": 3
+   }
+  },
+  "d.bars": {
+   "y": {
+    "scale": "linear",
+    "at": [
+     0,
+     0.1
+    ]
+   }
+  }
+ },
+ "zorder": {
+  "a.legend": 5,
+  "ring_plateau": 4
+ },
+ "legends": {
+  "a.legend": {
+   "ncols": 2,
+   "frame": false,
+   "title": "Rate (fitted)",
+   "loc": "upper right"
+  }
+ },
+ "series": {
+  "a": {
+   "slow": {
+    "marker": "o",
+    "markersize_pt": 1.5
+   },
+   "#2": {
+    "linestyle": "dotted",
+    "linewidth_pt": 1.0
+   }
+  }
+ },
+ "look": {
+  "figure": {
+   "palette": {
+    "name": "colorblind",
+    "colors": [
+     "#0173b2",
+     "#de8f05",
+     "#029e73",
+     "#d55e00",
+     "#cc78bc",
+     "#ca9161",
+     "#fbafe4",
+     "#949494"
+    ]
+   },
+   "line_width_pt": 1.0,
+   "tick_direction": "out",
+   "spines": {
+    "top": false,
+    "right": false
+   }
+  },
+  "panels": {
+   "panel_e": {
+    "show": {
+     "grid": true
+    },
+    "spines": {
+     "right": true
+    }
+   },
+   "panel_i": {
+    "colormap": {
+     "name": "magma",
+     "colors": [
+      "#000004",
+      "#020109",
+      "#030312",
+      "#06051a",
+      "#0a0822",
+      "#0e0b2b",
+      "#130d34",
+      "#180f3d",
+      "#1d1147",
+      "#221150",
+      "#29115a",
+      "#2f1163",
+      "#36106b",
+      "#3d0f71",
+      "#440f76",
+      "#4a1079",
+      "#52137c",
+      "#59157e",
+      "#5f187f",
+      "#651a80",
+      "#6b1d81",
+      "#721f81",
+      "#782281",
+      "#7e2482",
+      "#842681",
+      "#8b2981",
+      "#912b81",
+      "#982d80",
+      "#9e2f7f",
+      "#a5317e",
+      "#ab337c",
+      "#b2357b",
+      "#ba3878",
+      "#c03a76",
+      "#c73d73",
+      "#cd4071",
+      "#d3436e",
+      "#d9466b",
+      "#df4a68",
+      "#e44f64",
+      "#e95462",
+      "#ed5a5f",
+      "#f1605d",
+      "#f4675c",
+      "#f66e5c",
+      "#f8765c",
+      "#fa7d5e",
+      "#fb8560",
+      "#fc8e64",
+      "#fd9668",
+      "#fe9d6c",
+      "#fea571",
+      "#feac76",
+      "#feb47b",
+      "#febb81",
+      "#fec287",
+      "#feca8d",
+      "#fed194",
+      "#fed89a",
+      "#fde0a1",
+      "#fde7a9",
+      "#fceeb0",
+      "#fcf6b8",
+      "#fcfdbf"
+     ]
+    }
+   }
+  }
+ },
+ "hidden": [
+  "a.note"
+ ],
+ "content": {
+  "fig:suptitle": "Testbed (full layout)",
+  "fig:sub0:suptitle": "Maps of two sessions",
+  "c": {
+   "title": "Accuracy by group"
+  },
+  "e": {
+   "ylabel": "Cases (n)"
+  }
+ },
+ "grids": {
+  "grid_1": {
+   "rect_mm": [
+    10.76,
+    5.93,
+    163,
+    205.81
+   ],
+   "rows": [
+    51.07,
+    45.18,
+    54.65,
+    45.91
+   ],
+   "cols": [
+    78.57,
+    81.43
+   ],
+   "gap_mm": [
+    3,
+    3
+   ],
+   "cells": {
+    "panel_a": [
+     0,
+     0,
+     1,
+     1
+    ],
+    "panel_b": [
+     0,
+     1,
+     1,
+     1
+    ],
+    "panel_c": [
+     1,
+     0,
+     1,
+     1
+    ],
+    "panel_d": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "panel_e": [
+     2,
+     0,
+     1,
+     1
+    ],
+    "panel_f": [
+     2,
+     1,
+     1,
+     1
+    ],
+    "panel_g": [
+     3,
+     0,
+     1,
+     1
+    ],
+    "panel_h": [
+     3,
+     1,
+     1,
+     1
+    ]
+   },
+   "place": {
+    "panel_a": [
+     0.0003,
+     0.0045
+    ],
+    "panel_b": [
+     0,
+     0.5
+    ],
+    "panel_d": [
+     0.0026,
+     0.5
+    ],
+    "panel_e": [
+     0.0008,
+     0
+    ],
+    "panel_f": [
+     0,
+     0.5
+    ],
+    "panel_g": [
+     0.0003,
+     0.5
+    ],
+    "panel_h": [
+     0.5,
+     0
+    ]
+   }
+  }
+ }
+}

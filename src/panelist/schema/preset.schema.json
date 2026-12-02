@@ -1,0 +1,579 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "panelist style preset",
+ "description": "One preset: text styles by role, the figure's look and page widths (at least one). The file name is the preset's id. A journal preset names the guide it follows (source) and when it was read (checked).",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "name"
+ ],
+ "anyOf": [
+  {
+   "required": [
+    "roles"
+   ]
+  },
+  {
+   "required": [
+    "look"
+   ]
+  },
+  {
+   "required": [
+    "page"
+   ]
+  },
+  {
+   "required": [
+    "rules"
+   ]
+  }
+ ],
+ "properties": {
+  "$schema": {
+   "type": "string"
+  },
+  "name": {
+   "type": "string",
+   "minLength": 1,
+   "description": "shown in the Text styles menu"
+  },
+  "description": {
+   "type": "string"
+  },
+  "source": {
+   "type": "string",
+   "description": "the guide the values come from (a URL)"
+  },
+  "checked": {
+   "type": "string",
+   "description": "the date the guide was read, YYYY-MM-DD"
+  },
+  "comment": {
+   "type": "string"
+  },
+  "roles": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "panel_letter": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "size": {
+       "type": "number",
+       "exclusiveMinimum": 0,
+       "description": "points"
+      },
+      "weight": {
+       "enum": [
+        "normal",
+        "bold"
+       ]
+      },
+      "style": {
+       "enum": [
+        "normal",
+        "italic"
+       ]
+      },
+      "color": {
+       "type": "string",
+       "pattern": "^(none|#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?)$",
+       "not": {
+        "const": "none"
+       },
+       "description": "text colour; tick labels too"
+      },
+      "rotation": {
+       "type": "number",
+       "minimum": -360,
+       "maximum": 360,
+       "description": "degrees; not for tick labels (a plot axis's ticks.rotation turns those)"
+      },
+      "family": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "string",
+        "minLength": 1
+       },
+       "description": "fonts in order of preference; the first installed one is used. End with a font matplotlib ships (DejaVu Sans)"
+      }
+     }
+    },
+    "title": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "size": {
+       "type": "number",
+       "exclusiveMinimum": 0,
+       "description": "points"
+      },
+      "weight": {
+       "enum": [
+        "normal",
+        "bold"
+       ]
+      },
+      "style": {
+       "enum": [
+        "normal",
+        "italic"
+       ]
+      },
+      "color": {
+       "type": "string",
+       "pattern": "^(none|#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?)$",
+       "not": {
+        "const": "none"
+       },
+       "description": "text colour; tick labels too"
+      },
+      "rotation": {
+       "type": "number",
+       "minimum": -360,
+       "maximum": 360,
+       "description": "degrees; not for tick labels (a plot axis's ticks.rotation turns those)"
+      },
+      "family": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "string",
+        "minLength": 1
+       },
+       "description": "fonts in order of preference; the first installed one is used. End with a font matplotlib ships (DejaVu Sans)"
+      }
+     }
+    },
+    "axis_label": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "size": {
+       "type": "number",
+       "exclusiveMinimum": 0,
+       "description": "points"
+      },
+      "weight": {
+       "enum": [
+        "normal",
+        "bold"
+       ]
+      },
+      "style": {
+       "enum": [
+        "normal",
+        "italic"
+       ]
+      },
+      "color": {
+       "type": "string",
+       "pattern": "^(none|#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?)$",
+       "not": {
+        "const": "none"
+       },
+       "description": "text colour; tick labels too"
+      },
+      "rotation": {
+       "type": "number",
+       "minimum": -360,
+       "maximum": 360,
+       "description": "degrees; not for tick labels (a plot axis's ticks.rotation turns those)"
+      },
+      "family": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "string",
+        "minLength": 1
+       },
+       "description": "fonts in order of preference; the first installed one is used. End with a font matplotlib ships (DejaVu Sans)"
+      }
+     }
+    },
+    "tick_label": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "size": {
+       "type": "number",
+       "exclusiveMinimum": 0,
+       "description": "points"
+      },
+      "weight": {
+       "enum": [
+        "normal",
+        "bold"
+       ]
+      },
+      "style": {
+       "enum": [
+        "normal",
+        "italic"
+       ]
+      },
+      "color": {
+       "type": "string",
+       "pattern": "^(none|#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?)$",
+       "not": {
+        "const": "none"
+       },
+       "description": "text colour; tick labels too"
+      },
+      "rotation": {
+       "type": "number",
+       "minimum": -360,
+       "maximum": 360,
+       "description": "degrees; not for tick labels (a plot axis's ticks.rotation turns those)"
+      },
+      "family": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "string",
+        "minLength": 1
+       },
+       "description": "fonts in order of preference; the first installed one is used. End with a font matplotlib ships (DejaVu Sans)"
+      }
+     }
+    },
+    "legend": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "size": {
+       "type": "number",
+       "exclusiveMinimum": 0,
+       "description": "points"
+      },
+      "weight": {
+       "enum": [
+        "normal",
+        "bold"
+       ]
+      },
+      "style": {
+       "enum": [
+        "normal",
+        "italic"
+       ]
+      },
+      "color": {
+       "type": "string",
+       "pattern": "^(none|#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?)$",
+       "not": {
+        "const": "none"
+       },
+       "description": "text colour; tick labels too"
+      },
+      "rotation": {
+       "type": "number",
+       "minimum": -360,
+       "maximum": 360,
+       "description": "degrees; not for tick labels (a plot axis's ticks.rotation turns those)"
+      },
+      "family": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "string",
+        "minLength": 1
+       },
+       "description": "fonts in order of preference; the first installed one is used. End with a font matplotlib ships (DejaVu Sans)"
+      }
+     }
+    },
+    "legend_title": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "size": {
+       "type": "number",
+       "exclusiveMinimum": 0,
+       "description": "points"
+      },
+      "weight": {
+       "enum": [
+        "normal",
+        "bold"
+       ]
+      },
+      "style": {
+       "enum": [
+        "normal",
+        "italic"
+       ]
+      },
+      "color": {
+       "type": "string",
+       "pattern": "^(none|#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?)$",
+       "not": {
+        "const": "none"
+       },
+       "description": "text colour; tick labels too"
+      },
+      "rotation": {
+       "type": "number",
+       "minimum": -360,
+       "maximum": 360,
+       "description": "degrees; not for tick labels (a plot axis's ticks.rotation turns those)"
+      },
+      "family": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "string",
+        "minLength": 1
+       },
+       "description": "fonts in order of preference; the first installed one is used. End with a font matplotlib ships (DejaVu Sans)"
+      }
+     }
+    },
+    "annotation": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "size": {
+       "type": "number",
+       "exclusiveMinimum": 0,
+       "description": "points"
+      },
+      "weight": {
+       "enum": [
+        "normal",
+        "bold"
+       ]
+      },
+      "style": {
+       "enum": [
+        "normal",
+        "italic"
+       ]
+      },
+      "color": {
+       "type": "string",
+       "pattern": "^(none|#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?)$",
+       "not": {
+        "const": "none"
+       },
+       "description": "text colour; tick labels too"
+      },
+      "rotation": {
+       "type": "number",
+       "minimum": -360,
+       "maximum": 360,
+       "description": "degrees; not for tick labels (a plot axis's ticks.rotation turns those)"
+      },
+      "family": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "string",
+        "minLength": 1
+       },
+       "description": "fonts in order of preference; the first installed one is used. End with a font matplotlib ships (DejaVu Sans)"
+      }
+     }
+    }
+   }
+  },
+  "look": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "line_width_pt": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "description": "points"
+    },
+    "spine_width_pt": {
+     "type": "number",
+     "minimum": 0,
+     "description": "points"
+    },
+    "tick_length_pt": {
+     "type": "number",
+     "minimum": 0,
+     "description": "points"
+    },
+    "tick_width_pt": {
+     "type": "number",
+     "minimum": 0,
+     "description": "points"
+    },
+    "bar_edge_width_pt": {
+     "type": "number",
+     "minimum": 0,
+     "description": "points"
+    },
+    "tick_direction": {
+     "enum": [
+      "in",
+      "out",
+      "inout"
+     ]
+    },
+    "spines": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "top": {
+       "type": "boolean"
+      },
+      "right": {
+       "type": "boolean"
+      },
+      "left": {
+       "type": "boolean"
+      },
+      "bottom": {
+       "type": "boolean"
+      }
+     }
+    },
+    "show": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "title": {
+       "type": "boolean"
+      },
+      "axis_labels": {
+       "type": "boolean"
+      },
+      "tick_labels": {
+       "type": "boolean"
+      },
+      "legend": {
+       "type": "boolean"
+      },
+      "grid": {
+       "type": "boolean"
+      },
+      "colorbar": {
+       "type": "boolean"
+      }
+     }
+    },
+    "bar_edge_color": {
+     "type": "string",
+     "pattern": "^(none|#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?)$"
+    },
+    "palette": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "name",
+      "colors"
+     ],
+     "properties": {
+      "name": {
+       "type": "string",
+       "minLength": 1
+      },
+      "colors": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "string",
+        "pattern": "^(none|#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?)$",
+        "not": {
+         "const": "none"
+        }
+       }
+      }
+     }
+    },
+    "colormap": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "name",
+      "colors"
+     ],
+     "description": "the colour map of colour-mapped plots (images, heatmaps): its stops, low to high",
+     "properties": {
+      "name": {
+       "type": "string",
+       "minLength": 1
+      },
+      "colors": {
+       "type": "array",
+       "minItems": 2,
+       "items": {
+        "type": "string",
+        "pattern": "^(none|#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?)$",
+        "not": {
+         "const": "none"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "page": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "widths_mm"
+   ],
+   "properties": {
+    "widths_mm": {
+     "type": "object",
+     "minProperties": 1,
+     "additionalProperties": {
+      "type": "number",
+      "exclusiveMinimum": 0
+     },
+     "description": "label -> figure width in mm, as the journal's guide gives them"
+    },
+    "max_height_mm": {
+     "type": "number",
+     "exclusiveMinimum": 0
+    },
+    "source": {
+     "type": "string"
+    },
+    "checked": {
+     "type": "string"
+    },
+    "comment": {
+     "type": "string"
+    }
+   }
+  },
+  "rules": {
+   "type": "object",
+   "additionalProperties": false,
+   "description": "what preflight checks, from the guide",
+   "properties": {
+    "min_text_pt": {
+     "type": "number",
+     "exclusiveMinimum": 0
+    },
+    "max_text_pt": {
+     "type": "number",
+     "exclusiveMinimum": 0
+    },
+    "letter_max_pt": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "description": "panel letters' own cap when it differs"
+    },
+    "source": {
+     "type": "string"
+    },
+    "checked": {
+     "type": "string"
+    },
+    "comment": {
+     "type": "string"
+    }
+   }
+  }
+ }
+}

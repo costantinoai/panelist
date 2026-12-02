@@ -1,0 +1,226 @@
+{
+ "panelist": 1,
+ "source": {
+  "adapter": "../demo_figure.py"
+ },
+ "page": {
+  "width_mm": 180,
+  "height_mm": 110
+ },
+ "targets": {
+  "a": {
+   "type": "Axes"
+  },
+  "b": {
+   "type": "Axes"
+  },
+  "c": {
+   "type": "Axes"
+  },
+  "d": {
+   "type": "Axes"
+  },
+  "a.legend": {
+   "type": "Legend"
+  }
+ },
+ "place": [
+  {
+   "target": "a",
+   "rect_mm": [
+    16,
+    8,
+    70,
+    34
+   ]
+  },
+  {
+   "target": "b",
+   "rect_mm": [
+    106,
+    8,
+    70,
+    34
+   ]
+  },
+  {
+   "target": "c",
+   "rect_mm": [
+    16,
+    63,
+    70,
+    35
+   ]
+  },
+  {
+   "target": "d",
+   "rect_mm": [
+    106,
+    63,
+    70,
+    35
+   ]
+  }
+ ],
+ "groups": {
+  "panel_a": {
+   "members": [
+    "a",
+    "a.legend"
+   ]
+  },
+  "panel_b": {
+   "members": [
+    "b"
+   ]
+  },
+  "panel_c": {
+   "members": [
+    "c"
+   ]
+  },
+  "panel_d": {
+   "members": [
+    "d"
+   ]
+  }
+ },
+ "styles": {
+  "roles": {
+   "title": {
+    "size": 7,
+    "weight": "bold"
+   },
+   "axis_label": {
+    "size": 6
+   },
+   "tick_label": {
+    "size": 6
+   },
+   "legend": {
+    "size": 6
+   },
+   "panel_letter": {
+    "size": 8,
+    "weight": "bold"
+   }
+  },
+  "apply_to": [
+   "a",
+   "b",
+   "c",
+   "d",
+   "a.legend"
+  ]
+ },
+ "texts": [
+  {
+   "id": "letter_a",
+   "text": "a",
+   "role": "panel_letter",
+   "anchor": {
+    "target": "a",
+    "point": [
+     0,
+     1
+    ],
+    "offset_mm": [
+     -12,
+     -4
+    ]
+   }
+  },
+  {
+   "id": "letter_b",
+   "text": "b",
+   "role": "panel_letter",
+   "anchor": {
+    "target": "b",
+    "point": [
+     0,
+     1
+    ],
+    "offset_mm": [
+     -12,
+     -4
+    ]
+   }
+  },
+  {
+   "id": "letter_c",
+   "text": "c",
+   "role": "panel_letter",
+   "anchor": {
+    "target": "c",
+    "point": [
+     0,
+     1
+    ],
+    "offset_mm": [
+     -12,
+     -4
+    ]
+   }
+  },
+  {
+   "id": "letter_d",
+   "text": "d",
+   "role": "panel_letter",
+   "anchor": {
+    "target": "d",
+    "point": [
+     0,
+     1
+    ],
+    "offset_mm": [
+     -12,
+     -4
+    ]
+   }
+  }
+ ],
+ "grids": {
+  "main": {
+   "rect_mm": [
+    0,
+    0,
+    180,
+    110
+   ],
+   "rows": [
+    1,
+    1
+   ],
+   "cols": [
+    1,
+    1
+   ],
+   "cells": {
+    "panel_a": [
+     0,
+     0,
+     1,
+     1
+    ],
+    "panel_b": [
+     0,
+     1,
+     1,
+     1
+    ],
+    "panel_c": [
+     1,
+     0,
+     1,
+     1
+    ],
+    "panel_d": [
+     1,
+     1,
+     1,
+     1
+    ]
+   }
+  }
+ }
+}

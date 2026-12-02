@@ -1,0 +1,2 @@
+{ "compilerOptions": { "target": "ES2021", "module": "ES2020", "moduleResolution": "node", "strict": true, "lib": ["ES2021", "DOM"], "types": ["node", "vscode"], "skipLibCheck": true, "esModuleInterop": true, "noEmit": true },
+  "include": ["canvas/**/*.ts", "vscode/**/*.ts"] }

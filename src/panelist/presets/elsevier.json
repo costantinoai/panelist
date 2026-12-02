@@ -1,0 +1,75 @@
+{
+ "name": "Elsevier",
+ "description": "Arial (the guide recommends Arial or Helvetica), all text 7 pt as the guide's rule of thumb gives it (\"7 pt for normal text and no smaller than 6 pt\"); bold titles, legend titles and panel letters are panelist's choice. Common artwork sizes; a journal's own guide can differ.",
+ "source": "https://www.elsevier.com/authors/policies-and-guidelines/artwork-and-media-instructions/artwork-sizing",
+ "checked": "2026-11-26",
+ "roles": {
+  "panel_letter": {
+   "size": 7,
+   "weight": "bold",
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  },
+  "title": {
+   "size": 7,
+   "weight": "bold",
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  },
+  "axis_label": {
+   "size": 7,
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  },
+  "tick_label": {
+   "size": 7,
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  },
+  "legend": {
+   "size": 7,
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  },
+  "legend_title": {
+   "size": 7,
+   "weight": "bold",
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  },
+  "annotation": {
+   "size": 7,
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  }
+ },
+ "page": {
+  "widths_mm": {
+   "Single column": 90,
+   "1.5 column": 140,
+   "Double column": 190
+  },
+  "source": "https://www.elsevier.com/authors/policies-and-guidelines/artwork-and-media-instructions/artwork-sizing",
+  "checked": "2026-11-17"
+ },
+ "rules": {
+  "min_text_pt": 6,
+  "source": "https://www.elsevier.com/authors/policies-and-guidelines/artwork-and-media-instructions/artwork-sizing",
+  "checked": "2026-11-26",
+  "comment": "\"7 pt for normal text and no smaller than 6 pt for subscript and superscript characters\" (a rule of thumb, no maximum given)"
+ }
+}

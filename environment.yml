@@ -1,0 +1,18 @@
+# Development environment for panelist: mamba env create -f environment.yml
+name: panelist
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - matplotlib=3.10          # tested version (the library supports 3.10-3.11)
+  - numpy
+  - pyside6>=6.11            # editor window (with QtWebEngine below)
+  - qt6-webengine>=6.11
+  - nodejs=22                # builds the canvas (editor/)
+  - pillow                   # tests
+  - pytest
+  - ruff
+  - black
+  - pip
+  - pip:
+      - -e .

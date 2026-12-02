@@ -1,0 +1,80 @@
+{
+ "name": "Nature",
+ "description": "Arial (the guide prefers Helvetica or Arial), all text 5–7 pt, panel letters 8 pt bold, upright, lowercase. Sizes within 5–7 pt are panelist's choice.",
+ "source": "https://research-figure-guide.nature.com/figures/preparing-figures-our-specifications/",
+ "checked": "2026-11-17",
+ "roles": {
+  "title": {
+   "size": 7,
+   "weight": "bold",
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  },
+  "axis_label": {
+   "size": 7,
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  },
+  "tick_label": {
+   "size": 6,
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  },
+  "legend": {
+   "size": 6,
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  },
+  "legend_title": {
+   "size": 6,
+   "weight": "bold",
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  },
+  "annotation": {
+   "size": 6,
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  },
+  "panel_letter": {
+   "size": 8,
+   "weight": "bold",
+   "style": "normal",
+   "family": [
+    "Arial",
+    "DejaVu Sans"
+   ]
+  }
+ },
+ "page": {
+  "widths_mm": {
+   "Single column": 89,
+   "1.5 column": 120,
+   "Double column": 183
+  },
+  "max_height_mm": 247,
+  "source": "https://nature.com/documents/nature-final-artwork.pdf",
+  "checked": "2026-11-17",
+  "comment": "'Figures can also be 1.5 columns where necessary – 120 mm or 136 mm.' (120 used here)"
+ },
+ "rules": {
+  "min_text_pt": 5,
+  "max_text_pt": 7,
+  "letter_max_pt": 8,
+  "source": "https://research-figure-guide.nature.com/figures/preparing-figures-our-specifications/",
+  "checked": "2026-11-26",
+  "comment": "\"Maximum text size for all other text is 7-pt and the minimum is 5-pt\"; panel letters \"8-pt bold\""
+ }
+}

@@ -1,0 +1,64 @@
+{
+  "name": "panelist-editor",
+  "displayName": "panelist",
+  "description": "Edit panelist figure layouts (*.layout.json) on a canvas.",
+  "version": "0.0.1",
+  "private": true,
+  "license": "MIT",
+  "publisher": "local",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Visualization"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "panelist.layout",
+        "displayName": "panelist layout",
+        "selector": [
+          {
+            "filenamePattern": "*.layout.json"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
+    "configuration": {
+      "title": "panelist",
+      "properties": {
+        "panelist.python": {
+          "type": "string",
+          "default": "python3",
+          "description": "Python that runs `panelist serve` and can import your plotting code."
+        },
+        "panelist.pythonPath": {
+          "type": "string",
+          "default": "",
+          "description": "Extra PYTHONPATH for that Python (e.g. panelist/src)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs && node --test dist-test/*.test.mjs",
+    "typecheck": "tsc --noEmit -p .",
+    "format": "prettier --write canvas vscode build.mjs",
+    "format:check": "prettier --check canvas vscode build.mjs",
+    "package": "node build.mjs && node -e \"require('fs').copyFileSync('../LICENSE', 'LICENSE')\" && vsce package --no-dependencies --allow-missing-repository"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "^0.24.0",
+    "prettier": "3.10.1",
+    "typescript": "^5.6.0"
+  }
+}

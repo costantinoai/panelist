@@ -1,0 +1,7 @@
+# The extension ships its manifest, the built files and the license; everything else stays out.
+**
+!package.json
+!LICENSE
+!dist/extension.js
+!dist/canvas.js
+!dist/index.html
