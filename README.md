@@ -58,30 +58,64 @@ When the data change, rerun the script and the layout comes back exactly as it w
 
 ## Features
 
+Everything below is stored in the layout file. Your script is never edited, and Reset gives back what it drew.
+
+### The page
+
 | | |
 |---|---|
-| **Journal widths** | The page and every panel are in millimetres. One click sets a journal's single, 1.5 or double column width: Nature, Elsevier and PLOS ONE are built in, with the sizes read from their own guides, and you can add your own. Grids follow the new width. When panels no longer fit, panelist first rearranges the grid into fewer columns, so every plot keeps its size and the page grows taller; only when that is not enough does it offer to scale the plots (text keeps its point size). Either way it says what will change and previews it first. In the standalone editor all of it is one undo step; VS Code adds a step for each follow-up adjustment. |
-| **Direct editing** | Drag panels, resize Axes by their handles (a plot snaps to another plot's width or height), nudge by 0.1 mm with the arrow keys; a readout shows the pointer in mm and in data units over a plot. Snapping lines up panel edges and centres, plot frames with plot frames, a panel with the centre of its grid cell, and equal gaps, with guides. |
-| **Arrange and group** | Align, distribute with equal gaps, match widths or heights, arrange a selection into a grid. Group panels and nest groups. |
-| **Panel, plot, element** | Double-click a panel to work on its plots: each plot moves with its colorbar and its title. Double-click a plot to reach its single elements; the Up button and Esc go back, and a breadcrumb shows where you are. The plots are found the first time you go in, from what the figure records (colorbars, insets, twin axes, shared axes) and from where things sit: a plot stacked right under another of the same width (a heatmap and its bars) joins it, and so does a text that sits next to one plot only. A text that could belong to two plots stays with the panel. To correct a plot, drag an element to another plot in Layers, or switch the plot level off. |
-| **Layout grids** | Put panels into grid cells, drag grid lines, add rows or columns, attach a second grid to an edge, drop a panel onto a cell. Panels are centred in their cells, so rows and columns line up, and stay where you drop or move them; when text styles change a panel's size, it is centred again. A grid never resizes a panel: a change that would not fit is refused, and the editor says which panel lacks how much room. |
-| **Annotations** | Draw lines, arrows, boxes, ellipses and text boxes on the figure (L, A, R, O, T), and connect a zoomed inset to the region it shows (a box and two lines that follow both plots), with colour, stroke, dash, arrowheads and fill in the inspector. They live in the layout file, compile to plain matplotlib, and follow the panel they are drawn on through moves, grids and page changes. One command adds panel letters a, b, c… in reading order, at each panel's top-left corner. |
-| **Cropping** | Crop a plot like a photo (C): drag its edges or corners and the plot gets smaller at the same data scale, the cut-away data gone; log, symlog and logit axes and images too. Reset crop brings it back. Trim the page to its content in one click, explained and previewed first. |
-| **Edit any text** | Double-click a title, an axis label, a suptitle or any figure text and type. The new text is stored in the layout; your script keeps its own, and Reset brings it back. Texts your script does not name (a suptitle, subfigure titles, `fig.text` notes) are listed under Figure texts. |
-| **Ticks** | For any plot, switch an axis to log or symmetric log, choose where ticks go (at most N, every step, or exact values), how numbers are written (decimals, percent for 0–100 or for 0–1 data, scientific, thousands separator), tick labels on each side and minor ticks; 3D plots get their z axis too. Reset gives your script's ticks back. |
-| **Export** | Ctrl+E saves the figure beside your script as PDF, PNG, SVG or TIFF at the dpi you choose, built by a fresh run of your script with the layout, exactly as the published figure. Fonts stay text (TrueType in PDF, as journals ask). An existing file is replaced only after you confirm. |
-| **In front, behind, limits** | Bring a plot, a text, a legend or a shape to the front or send it back (Ctrl+] and Ctrl+[, with Shift for all the way). Type a plot's axis limits; the plot keeps its size, and Reset gives your script's limits back. |
-| **Check for a journal** | Check the figure against Nature, Elsevier, PLOS ONE or your own preset: page width and depth, text too small or too big (panel letters by their own limit), fonts that are not installed, anything off the page. Each problem links to what to select. |
-| **Text colour and angle** | Colour any text or a plot's titles, labels and tick labels; rotate a text or one axis's tick labels; align and colour your own text boxes. All stored in the layout; Reset gives your script's back. |
-| **Lines one by one** | Give any line its own colour, dash, width and marker; its legend key follows, and it wins over the figure's palette. Reset gives your script's line back. |
-| **Legends** | Select a legend to set its columns, frame, title and corner; drag it anywhere. Reset gives your script's legend back. |
-| **Text styles** | The Text panel sets size, bold and italic for each kind of text (panel letters, titles, axis labels, tick labels, legends, legend titles, annotations), one font for all of it, and makes all text a step larger or smaller. It reaches every text in the figure, including notes inside plots, colorbars and figure titles. A preset applies a journal's rules in one click: Nature (from its figure guide) and a compact default are built in, and your own presets are JSON files. Panel letters belong to the layout and follow their panel. |
-| **Figure look** | One place for how every plot looks: line width, spine and tick widths, tick length and direction, despine, bar edges, and show or hide titles, axis labels, tick labels, legends, grid lines and colorbars. Set it for the whole figure, then override it for one panel. Colours come from a palette picker with matplotlib's and seaborn's palettes grouped as categorical, paired, sequential, diverging and cyclic, or from colours you choose. The palette recolours each series everywhere it appears (lines, their error bands, bars, points and legend keys), leaves greys and colormapped images alone, and needs neither seaborn nor panelist in the published figure. Removing a setting gives back what the script drew. |
-| **Fast feedback** | While you move one panel, only that panel is redrawn. Every edit can be undone. The inspector shows exact millimetre values. |
-| **Command palette and menus** | Ctrl+K opens a palette with every command and every panel by name; right-click opens the arrange menu. |
-| **Strict, repeatable output** | `apply_layout` checks every binding before it changes anything: a renamed or missing panel raises an error and the figure is left untouched. Calling it twice changes nothing, and the same layout always compiles to the same file. |
-| **Several layouts** | Keep several layouts of one figure, each its own file (`fig.layout.json`, `fig.compact.layout.json`) compiled to its own module. Make a new one from the layout you are editing, switch from the pill at the top left, and flip between the last two with Ctrl+Shift+L to compare them in place. |
+| **Journal widths** | The page is in millimetres. One click sets the single, 1.5 or double column width of Nature, Elsevier or PLOS ONE (sizes read from their guides), or of your own preset. |
+| **A new page size, previewed** | When panels no longer fit, the grid is rearranged into fewer columns and the plots keep their size. Scaling the plots is offered only when that is not enough. You see what will change before anything moves. |
+| **Trim** | Trim the page to its content in one click. |
+| **Check for a journal** | Page width and depth, text too small or too big, fonts that are not installed, anything off the page. Each problem links to what to select. |
+
+### Placing panels
+
+| | |
+|---|---|
+| **Direct editing** | Drag panels, resize plots by their handles, nudge by 0.1 mm with the arrow keys. Edges, centres, plot frames and equal gaps snap, with guides. |
+| **Arrange and group** | Align, distribute with equal gaps, match widths or heights. Group panels and nest groups. |
+| **Layout grids** | Put panels into grid cells, drag grid lines, add rows or columns, attach a second grid to an edge. A grid never resizes a panel: a change that would not fit is refused, and the editor says why. |
+| **Panel, plot, element** | Double-click a panel to work on its plots, each with its colorbar and title. Double-click a plot to reach its single elements; Esc goes back. |
+| **Crop** | Crop a plot like a photo (C): it gets smaller at the same data scale. Log axes and images too. |
+| **In front, behind** | Bring a plot, a text, a legend or a shape to the front or send it back (Ctrl+] and Ctrl+[). |
+
+### Text and annotations
+
+| | |
+|---|---|
+| **Text styles** | Size, bold and italic for each kind of text (panel letters, titles, axis labels, tick labels, legends, annotations), and one font for all of it. A preset applies a journal's rules in one click. |
+| **Edit any text** | Double-click a title, an axis label or any figure text and type. |
+| **Colour and angle** | Colour any text; rotate a text or one axis's tick labels. |
+| **Panel letters** | One command adds a, b, c… in reading order, at each panel's top-left corner. |
+| **Shapes and text boxes** | Draw lines, arrows, boxes, ellipses and text boxes (L, A, R, O, T). They follow the panel they are drawn on. |
+| **Insets** | Connect a zoomed inset to the region it shows: a box and two lines that follow both plots. |
+
+### How the plots look
+
+| | |
+|---|---|
+| **Figure look** | Line, spine and tick widths, tick length and direction, despine, bar edges, and show or hide titles, axis labels, tick labels, legends, grid lines and colorbars. Set it for the whole figure, then override it for one panel. |
+| **Palettes** | matplotlib's and seaborn's palettes, grouped by kind, or colours you choose. A palette is stored as its colours, so the published figure needs neither seaborn nor panelist. Each series is recoloured everywhere it appears: lines, error bands, bars, points and legend keys. |
+| **Lines one by one** | Give any line its own colour, dash, width and marker; its legend key follows. |
+| **Ticks and limits** | Log or symmetric log axes, where ticks go, how numbers are written, labels on each side, minor ticks. Type a plot's axis limits. |
+| **Legends** | Set a legend's columns, frame, title and corner; drag it anywhere. |
+
+### Output
+
+| | |
+|---|---|
+| **Export** | Ctrl+E saves the figure as PDF, PNG, SVG or TIFF at the dpi you choose, from a fresh run of your script. Fonts stay text, as journals ask. |
+| **Strict, repeatable output** | `apply_layout` checks every binding before it changes anything: a renamed or missing panel raises an error and the figure is left untouched. The same layout always compiles to the same file. |
+| **Several layouts** | Keep several layouts of one figure, each its own file, and flip between the last two with Ctrl+Shift+L. |
+
+### The editor
+
+| | |
+|---|---|
 | **Two hosts** | The same canvas runs in a standalone window (`panelist edit`) and as a VS Code editor for `*.layout.json`. |
+| **Commands** | Ctrl+K opens a palette with every command and every panel by name, `?` lists every shortcut, and right-click opens the arrange menu. |
+| **Fast feedback** | While you move one panel, only that panel is redrawn. Every edit can be undone. The inspector shows exact millimetre values. |
 
 ## Screenshots
 
