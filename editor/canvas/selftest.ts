@@ -1,6 +1,6 @@
 // Scripted interaction used to measure the editor on a real figure (both hosts run the same script).
 // It drives the canvas only through real DOM events, so it exercises the code a user exercises.
-import { run } from "./commands";
+import { isMac, run } from "./commands";
 import { HANDLE_AT, rect, toScreen } from "./geometry";
 import { DEFAULT_GAP, gridBoxes, tracks, type LayoutGrid } from "./grids";
 import { conflicts, drawnGrid } from "./gridtool";
@@ -194,7 +194,8 @@ async function arrangeStage(c: Ctx) {
   const grouped = nextRender("group");
   // the group is timed from the key press to the frame that shows it
   t = performance.now();
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "g", ctrlKey: true, bubbles: true }));
+  // with the system's own command key: Cmd on a Mac, Ctrl elsewhere (as the canvas reads shortcuts)
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "g", ctrlKey: !isMac, metaKey: isMac, bubbles: true }));
   // the render, then one frame for it to be shown
   await grouped;
   await frame();

@@ -12,7 +12,7 @@ CANVAS = Path(__file__).resolve().parents[1] / "editor/canvas"
 
 def _ts(file: str, name: str) -> str:
     """The text of `export const NAME ... = <value>;` in a canvas file."""
-    src = (CANVAS / file).read_text()
+    src = (CANVAS / file).read_text(encoding="utf-8")  # not the system's own encoding (Windows)
     m = re.search(rf"export const {name}\b[^=]*=\s*(.*?);\s*(//.*)?$", src, re.S | re.M)
     assert m, f"{name} not found in {file}"
     return m.group(1)

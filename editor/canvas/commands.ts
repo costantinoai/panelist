@@ -72,7 +72,8 @@ export function changed(): void {
   for (const { sync } of listeners) sync();
 }
 
-const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+/** Whether this is an Apple system: there the command key (Cmd) stands where Ctrl does elsewhere. */
+export const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 
 /** "Ctrl+Shift+Z" style key spec for a keyboard event (Ctrl means Cmd on macOS). */
 function specOf(e: KeyboardEvent): string {

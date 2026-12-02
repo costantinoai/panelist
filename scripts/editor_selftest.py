@@ -95,8 +95,10 @@ def report(result_file: Path) -> int:
     for key in ("host", "python", "python_from", "step", "error", "compiled", "compile_error"):
         if key in result:
             print(f"{key}: {result[key]}")
-    # The self-test itself failed, or its Save and compile was refused.
+    # The self-test itself failed, or its Save and compile was refused: show everything it
+    # measured up to there, which says how far it came.
     if result.get("error") is not None or result.get("compile_error") is not None:
+        print(json.dumps(result, indent=1))
         print("FAILED: the self-test reported an error")
         return 1
     # It passed: the module it says it wrote must be there.
