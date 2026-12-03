@@ -30,14 +30,9 @@
 
 ## Why panelist
 
-A figure for a paper is usually several plots on one page. Each plot comes from code, but the page has its own rules: the journal's column width in millimetres, axes that line up, equal gaps, the same font size for every tick label, a bold letter on each panel.
+A figure for a paper is usually several plots on one page, and the page has its own requirements: the journal's column width in millimetres, axes that line up, equal gaps, consistent text sizes, a letter on each panel.
 
-In matplotlib today there are two ways to get there, and both are slow:
-
-- **Guess numbers in code.** Tune `fig.add_axes`, gridspec ratios and `subplots_adjust`, rerun the script, look, and guess again.
-- **Fix the export by hand.** Open the PDF in Illustrator or Inkscape and move things around. Every time the data change, the figure is regenerated and the manual work starts over.
-
-panelist lets you place the panels by eye on the rendered figure, saves the result as data, and replays it on every run of your script.
+matplotlib does all of this in code. panelist is for people who would rather arrange the page visually, in a graphical editor. You drag each panel by eye to an exact size and position on the rendered figure and annotate it there, the result is saved as a layout file beside your script, and one call replays it with plain matplotlib on every run. New data keep the arrangement, and the exported file needs no editing by hand.
 
 ## How it works
 
@@ -317,7 +312,7 @@ The layout format, every command and how to extend panelist are documented in [A
 |---|---|---|---|
 | [pylustrator](https://github.com/rgerum/pylustrator) | generated code written into your script | drag in an interactive window | runs the generated code |
 | [FigureFirst](https://github.com/FlyRanch/figurefirst) | an SVG file | draw and tag rectangles in Inkscape | reads the SVG through FigureFirst |
-| matplotlib layout tools | your code | numbers and ratios in code | contains the layout |
+| matplotlib layout tools | your code | in code (`subplot_mosaic`, layout engines, style sheets) | contains the layout |
 | Vector editors | the exported file | by hand, after every export | nothing; edits are lost on regeneration |
 | **panelist** | `fig.layout.json` next to your code | drag on the rendered figure | one `apply_layout` call, matplotlib only |
 
@@ -325,7 +320,7 @@ The layout format, every command and how to extend panelist are documented in [A
 
 **[FigureFirst](https://github.com/FlyRanch/figurefirst)** (Lindsay, van Breugel and Weir, SciPy 2017) also starts from the layout: you draw rectangles in Inkscape, tag them, and FigureFirst turns the SVG into matplotlib Axes. panelist keeps the layout apart from the plotting code in the same way, but you edit it on the rendered figure itself, and the published figure needs only matplotlib.
 
-**matplotlib's own tools** (`subplot_mosaic`, gridspec, constrained layout) describe the arrangement in code and suit regular grids. panelist does not replace them. It is for the last step, where panels need exact sizes and positions on a fixed page and are easier to place by eye than by trial and error.
+**matplotlib's own tools** (`subplot_mosaic`, constrained layout and the other layout engines, style sheets) are the standard way to lay out and style a figure; panelist works on the figure they produce, and a layout can keep the script's layout engine (`"layout_engine": "keep"`). It offers a visual way to set exact sizes and positions on a fixed page.
 
 ## Status
 
