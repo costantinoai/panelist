@@ -49,7 +49,7 @@ from matplotlib import font_manager  # noqa: E402
 
 from . import __version__  # noqa: E402
 from .adapters import load_adapter  # noqa: E402
-from .apply import load_module  # noqa: E402
+from .apply import load_module, runtime  # noqa: E402
 from .compiler import compile_document  # noqa: E402
 from .document import dump, total_offset, validate  # noqa: E402
 from .edits import apply_edit  # noqa: E402
@@ -139,6 +139,17 @@ class Channel:
         finally:
             stop.set()
             t.join()
+
+
+def _steps_set(before: dict, doc: dict):
+    """The tick steps a layout holds that the layout before it did not, as (target, axis name,
+    step): what an edit set or changed. Steps it already had are left out, so a layout that came
+    with a step too small for its axis can still be edited."""
+    for name, per_axis in doc.get("ticks", {}).items():
+        for axis_name, spec in per_axis.items():
+            had = before.get("ticks", {}).get(name, {}).get(axis_name, {}).get("step")
+            if spec.get("step") not in (None, had):
+                yield name, axis_name, spec["step"]
 
 
 class Session:
@@ -246,10 +257,30 @@ class Session:
         not take it, the same check apply_layout makes, so a host never keeps a text the next render
         would refuse."""
         # Apply the edit (validated); with a figure open, also check that the figure can take it.
-        doc = apply_edit(Session._parse(text), edit)
+        before = Session._parse(text)
+        doc = apply_edit(before, edit)
         if self.renderer is not None:
             self._check_binding(doc)
+            self._check_tick_steps(before, doc)
         return {"text": dump(doc)}
+
+    def _check_tick_steps(self, before: dict, doc: dict) -> None:
+        """A tick step the edit sets must not ask for more ticks than matplotlib allows on one axis:
+        0.5 typed for an axis that runs to a million is refused with the numbers, where the
+        generated module would warn and draw automatic ticks (the same rule, runtime
+        `_tick_overflow`)."""
+        for name, axis_name, step in _steps_set(before, doc):
+            # The axis as the figure shows it now (a plot without that axis: nothing to check).
+            axis = getattr(self.renderer.targets.get(name), axis_name + "axis", None)
+            if axis is None:
+                continue
+            low, high = sorted(float(v) for v in axis.get_view_interval())
+            count = runtime()._tick_overflow(step, low, high)
+            if count is not None:
+                raise ValueError(
+                    f"a tick every {step:g} would be {count:,.0f} ticks on the {axis_name} axis of "
+                    f"{name!r}, which runs from {low:g} to {high:g}: choose a larger step"
+                )
 
     def _check_binding(self, doc: dict) -> None:
         """A text in plot coordinates moves only as far as its plot (a panel moved as a whole

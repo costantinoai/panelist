@@ -208,3 +208,23 @@ def test_a_3d_plot_takes_z_ticks_and_a_2d_plot_warns():
 def test_z_has_no_labels_per_side():
     with pytest.raises(LayoutDocumentError, match="z: unknown key"):
         validate(_doc({"a": {"z": {"labels": {"top": True}}}}))
+
+
+def test_a_step_too_small_for_the_axis_gives_automatic_ticks_and_a_warning():
+    """A tick every 2 on an axis from 0 to 5000 is 2500 ticks, more than matplotlib allows on one
+    axis: the figure is drawn with automatic ticks and the module warns. (matplotlib's own locator
+    only logs and makes them all; with a step a thousand times smaller the draw does not end.)"""
+    fig, t = _fig()
+    with pytest.warns(UserWarning, match=r"a tick every 2 would be 2,500 ticks between 0 and 5000"):
+        load_module(compile_document(_doc({"a": {"y": {"step": 2}}}))).apply_layout(fig, t)
+        fig.canvas.draw()
+        assert 3 <= len(t["a"].get_yticks()) <= 12
+    # a step that fits the axis is still a tick at every step, without a warning
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        load_module(compile_document(_doc({"a": {"y": {"step": 1250}}}))).apply_layout(fig, t)
+        fig.canvas.draw()
+        on_axis = [float(v) for v in t["a"].get_yticks() if 0 <= v <= 5000]
+    assert on_axis == [0, 1250, 2500, 3750, 5000]

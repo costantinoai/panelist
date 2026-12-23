@@ -237,3 +237,30 @@ def test_the_same_text_again_is_not_sent_twice_to_a_canvas_in_step(tmp_path):
     assert "png" in s.update(
         text, 600, have=first["picture"] - 1
     )  # a canvas that is not in step: all of it
+
+
+def test_a_tick_step_far_too_small_for_the_axis_is_refused_with_the_numbers(tmp_path):
+    """The edit service refuses a step that asks for more ticks than matplotlib allows on one axis
+    (the figure would take minutes to draw, or never appear), and stores nothing; a step that fits
+    is taken, and a layout that already holds such a step can still be edited."""
+    (tmp_path / "adapter.py").write_text(
+        "import matplotlib.pyplot as plt\ndef build():\n    fig, a = plt.subplots()\n"
+        "    a.plot([0, 1], [0, 1e6])\n    a.set_ylim(0, 1e6)\n    return fig, {'a': a}\n"
+    )
+    text = json.dumps(_doc(source={"adapter": "adapter.py"}))
+    s = Session()
+    s.open(str(tmp_path / "x.layout.json"), text, 600)
+
+    def every(step, on=text):
+        change = {"op": "set_ticks", "target": "a", "axis": "y", "change": {"step": step}}
+        return s.edit(on, change)["text"]
+
+    with pytest.raises(
+        ValueError, match=r"a tick every 0.5 would be 2,000,000 ticks on the y axis"
+    ):
+        every(0.5)
+    assert json.loads(every(250000))["ticks"]["a"]["y"] == {"step": 250000}
+    # a layout that came with such a step: other edits still go through
+    held = json.loads(text) | {"ticks": {"a": {"y": {"step": 0.5}}}}
+    moved = s.edit(json.dumps(held), {"op": "set_page", "width_mm": 160, "height_mm": 100})["text"]
+    assert json.loads(moved)["page"]["width_mm"] == 160
