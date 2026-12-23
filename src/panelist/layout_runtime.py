@@ -1261,16 +1261,23 @@ def _tick(fig, axis, which, key, value):
             key,
             kw[key] if key in kw else _tick_default(axis, which, key),
         )
-    # Then set it for the axis's ticks, present and future.
+    # Then set it for the axis's ticks, present and future, and note it as changed: only a changed
+    # setting needs giving back (_restore_look).
+    fig.__dict__.setdefault("_panelist_ticks_changed", set()).add((id(axis), which, key))
     axis.set_tick_params(which=which, **{key: value})
 
 
 def _restore_look(fig):
     """Give back every tick setting and artist property the look and series settings changed, so a
     removed look setting shows the plotting code's value again."""
-    # Tick settings first, then the properties set through _put.
-    for axis, which, key, v in fig.__dict__.get("_panelist_tick_look", {}).values():
-        axis.set_tick_params(which=which, **{key: v})
+    # Tick settings first, then the properties set through _put. Only the tick settings changed
+    # since they were last given back: the others still hold the plotting code's value, and giving
+    # one back goes through every tick of its axis. The note is emptied once all are back.
+    changed = fig.__dict__.get("_panelist_ticks_changed", set())
+    for name, (axis, which, key, v) in fig.__dict__.get("_panelist_tick_look", {}).items():
+        if name in changed:
+            axis.set_tick_params(which=which, **{key: v})
+    changed.clear()
     for obj, prop, v in fig.__dict__.get("_panelist_look", {}).values():
         getattr(obj, "set_" + prop)(v)
 

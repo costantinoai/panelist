@@ -7,6 +7,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.axes import Axes  # noqa: E402
+from matplotlib.axis import Axis  # noqa: E402
 from matplotlib.figure import FigureBase  # noqa: E402
 
 from panelist.apply import load_module, runtime  # noqa: E402
@@ -29,6 +30,29 @@ def _fig():
     ax.plot([0, 1, 2], [0, 1, 0])
     fig.canvas.draw()
     return fig, {"a": ax}
+
+
+def _tick_calls(monkeypatch):
+    """Note every call that sets an axis's tick settings from here on (each goes through every tick
+    of the axis) as (axis, settings): returns the list they are noted in."""
+    calls, real = [], Axis.set_tick_params
+
+    def noted(self, *args, **kwargs):
+        """Note the call and make it."""
+        calls.append((self.axis_name, kwargs))
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Axis, "set_tick_params", noted)
+    return calls
+
+
+def _direction(which_way):
+    """The four calls that set the tick direction of one plot: x and y, major and minor."""
+    return [
+        (axis, {"which": which, "tickdir": which_way})
+        for axis in ("x", "y")
+        for which in ("major", "minor")
+    ]
 
 
 # --- only the figures and Axes are walked -------------------------------------------------------------
@@ -67,3 +91,34 @@ def test_an_owned_shape_gets_its_z_order_and_a_script_artist_with_its_name_does_
     load_module(compile_document(doc)).apply_layout(fig, t)
     owned = [x for x in fig.artists if x.get_gid() == "panelist:box"]
     assert [x.get_zorder() for x in owned] == [7] and theirs.get_zorder() == 3
+
+
+# --- a tick setting is given back once ----------------------------------------------------------------
+def test_a_second_apply_gives_each_tick_setting_back_once(monkeypatch):
+    fig, t = _fig()
+    mod = load_module(compile_document(_doc(look={"figure": {"tick_direction": "in"}})))
+    mod.apply_layout(fig, t)
+    calls = _tick_calls(monkeypatch)
+    mod.apply_layout(fig, t)
+    # Each setting goes back to the script's value and is then set to the layout's. An apply
+    # restores the look twice (before the legends, before the look): the second time finds nothing
+    # changed.
+    assert calls == _direction("out") + _direction("in")
+
+
+def test_a_setting_the_layout_dropped_goes_back_and_is_then_left_alone(monkeypatch):
+    fig, t = _fig()
+    first = t["a"].xaxis.get_major_ticks()[0]
+    with_look = load_module(compile_document(_doc(look={"figure": {"tick_direction": "in"}})))
+    with_look.apply_layout(fig, t)
+    assert first._tickdir == "in"
+    # A layout without the look gives the script's direction back.
+    plain = load_module(compile_document(_doc()))
+    calls = _tick_calls(monkeypatch)
+    plain.apply_layout(fig, t)
+    assert calls == _direction("out") and first._tickdir == "out"
+    # Nothing was set since, so the next apply has nothing to give back, and the look still takes.
+    plain.apply_layout(fig, t)
+    assert calls == _direction("out") and first._tickdir == "out"
+    with_look.apply_layout(fig, t)
+    assert first._tickdir == "in"
