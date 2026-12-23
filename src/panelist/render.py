@@ -242,12 +242,14 @@ class Renderer:
         # whole pixels at the top, so the buffer's first row lies `top` (under one pixel) below the
         # page top.
         top = self.fig.bbox.height - rgba.shape[0]
-        # Measure what was drawn, refresh each target's group, and, after a whole-page draw, the
-        # unnamed artists.
+        # Measure what was drawn and refresh each target's group.
         self._describe(doc, described)
         self._relate(doc)
-        # After a draw that measured every target, the artists no target names too.
-        if kind != "none" and described == set(self.targets):
+        # After any draw, the artists no target names and the figure's texts too: a subfigure's
+        # box follows the named plots inside it, and a figure text that is a target moves with
+        # its offset, so their boxes change with a move of one target as well. (Measuring them
+        # is cheap beside a draw: a few boxes, no pixels.)
+        if kind != "none":
             self._describe_unbound()
         t2 = time.perf_counter()
         # The report, then the image: none, a patch of what moved, or the page (or the part of it
