@@ -827,17 +827,12 @@ def _view(ax, xlim, ylim):
         # sets: what the editor shows as the plot's own limits and a crop's reset grows back to.
         uncropped.setdefault(id(a), (a, a.get_xlim(), a.get_ylim()))
         if id(a) not in seen:
-            # An axis whose scale the layout changed no longer shows the script's limits (the new
-            # scale moved them), and _restore_scales gives those back: such an axis is left out
-            # here (None), or a view on the other axis would keep the new scale's limits as the
-            # script's own and put them back after the scale is gone.
-            x_own, y_own = not _rescaled(fig, a, "x"), not _rescaled(fig, a, "y")
             seen[id(a)] = (
                 a,
-                a.get_xlim() if x_own else None,
-                a.get_ylim() if y_own else None,
-                a.get_autoscalex_on() if x_own else None,
-                a.get_autoscaley_on() if y_own else None,
+                a.get_xlim(),
+                a.get_ylim(),
+                a.get_autoscalex_on(),
+                a.get_autoscaley_on(),
             )
     # Set only the limits the layout gives; the other axis keeps the script's.
     if xlim is not None:
@@ -854,12 +849,12 @@ def _restore_views(fig):
     for ax, xlim, ylim, auto_x, auto_y in fig.__dict__.get("_panelist_views", {}).values():
         # An axis whose scale the layout has changed is left alone: _restore_scales has given its
         # limits back already, and the layout's scale may have moved them since (the script's
-        # linear limits would be wrong on a log axis). Autoscale last, since setting limits turned
-        # it off.
-        if xlim is not None and not _rescaled(fig, ax, "x"):
+        # linear limits would be wrong on a log axis; what was kept for it here may be that
+        # scale's limits). Autoscale last, since setting limits turned it off.
+        if not _rescaled(fig, ax, "x"):
             ax.set_xlim(xlim)
             ax.set_autoscalex_on(auto_x)
-        if ylim is not None and not _rescaled(fig, ax, "y"):
+        if not _rescaled(fig, ax, "y"):
             ax.set_ylim(ylim)
             ax.set_autoscaley_on(auto_y)
 
@@ -1333,15 +1328,8 @@ def _scale(fig, ax, name, scale):
     # the scale the layout set through the first as the script's own. The scale object itself is
     # kept: it carries symlog's linthresh, log's base.
     if _kept_shared(seen, axis) is None:
+        _undo_crop(fig, ax, name)
         own = getattr(axis, "_scale", None) or axis.get_scale()
-        # A crop this axis got from an earlier apply is still on the figure here (views are given
-        # back after the scales): the script's limits are then the ones _view kept, and they are
-        # put back now, as _restore_scales does from the next apply on.
-        cropped = fig.__dict__.get("_panelist_views", {}).get(id(ax))
-        i = {"x": 1, "y": 2}.get(name)
-        if cropped is not None and i is not None and cropped[i] is not None:
-            getattr(ax, f"set_{name}lim")(cropped[i])
-            getattr(ax, f"set_autoscale{name}_on")(cropped[i + 2])
         seen[id(axis)] = (
             ax,
             name,
@@ -1352,6 +1340,20 @@ def _scale(fig, ax, name, scale):
     # Change the scale only when it differs, so an unchanged layout resets nothing.
     if axis.get_scale() != scale:
         getattr(ax, f"set_{name}scale")(scale)
+
+
+def _undo_crop(fig, ax, name):
+    """Give a plot axis the script's limits and autoscale setting back when it still carries a crop
+    of an earlier apply. Views are given back after the scales, so _scale calls this before it
+    keeps the axis's limits as the script's; from then on _restore_scales gives them back."""
+    # What _view kept for this plot, and where in it this axis's limits are (a z axis has no views).
+    kept = fig.__dict__.get("_panelist_views", {}).get(id(ax))
+    at = {"x": 1, "y": 2}.get(name)
+    if kept is None or at is None:
+        return
+    # Limits first, then autoscale: setting limits turns it off.
+    getattr(ax, f"set_{name}lim")(kept[at])
+    getattr(ax, f"set_autoscale{name}_on")(kept[at + 2])
 
 
 def _restore_scales(fig):
@@ -1652,15 +1654,14 @@ def _paint(fig, a, new):
             if isinstance(a, matplotlib.lines.Line2D)
             else ("facecolor", "edgecolor")
         )
-        # All of them are read and kept before one changes: a marker the script did not colour
-        # reports its line's colour, so read after the line was recoloured it would be taken for the
-        # series that owns the new colour (a palette of the script's own colours in another order)
-        # and painted a second time.
-        olds = [_orig(fig, a, prop) for prop in props]
+        # All of them are kept before one changes: a marker the script did not colour reports its
+        # line's colour, so read after the line was recoloured it would be taken for the series
+        # that owns the new colour (a palette of the script's own colours in another order) and
+        # painted a second time. _orig then reads what was kept.
         for prop in props:
             _keep(fig, a, prop)
-        for prop, old in zip(props, olds):
-            c = swap(old)
+        for prop in props:
+            c = swap(_orig(fig, a, prop))
             if c is not None:
                 _put(fig, a, prop, c)
     # A collection: colours one per element; those of a series change, the others keep their own.
