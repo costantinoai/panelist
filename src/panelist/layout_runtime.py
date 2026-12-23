@@ -702,8 +702,13 @@ def _legend_ncols(fig, leg, n, own):
         return
     # Another column count: lay the original entries out again, place the new box, and give the new
     # labels and title the look the script gave the originals.
+    shown_title = leg.get_title().get_text()
     leg.set_ncols(n)
     leg._init_legend_box(list(handles), [t[0] for t in texts])
+    # The new box has a new, empty title row, and it is shown: set_title gives it the title again
+    # and hides the row of a legend without one, as matplotlib does when it makes a legend (a row
+    # left shown makes the frame one row too tall).
+    leg.set_title(shown_title)
     leg.set_loc(leg._loc)  # the new box has no place yet: without this it draws at the bottom left
     for text, look in zip(leg.texts, texts):
         _give_look(text, look)
