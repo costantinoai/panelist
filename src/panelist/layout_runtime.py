@@ -279,6 +279,14 @@ def _kept(fig, bounds, frame=(0.0, 0.0, 1.0, 1.0)):
     return (left, 1 - top - h * ky, w * kx, h * ky)
 
 
+def _twinned(ax):
+    """An Axes and every Axes twinned with it (twinx, twiny): matplotlib gives them one position,
+    so placing one moves them all."""
+    # matplotlib keeps twins in a grouper; an Axes without one stands alone.
+    grouper = getattr(ax, "_twinned_axes", None)
+    return grouper.get_siblings(ax) if grouper is not None else [ax]
+
+
 def _axes_base(ax):
     """Keep an Axes' own position (and whether its engine lays it out) before its first move, and
     its twins' at the same time: matplotlib moves twinned axes together, so a twin first met after
@@ -287,9 +295,8 @@ def _axes_base(ax):
     # First move of this Axes: keep its own position, and that of every Axes twinned with it, which
     # moves with it.
     if not hasattr(ax, "_panelist_base"):
-        grouper = getattr(ax, "_twinned_axes", None)
         # Each twin is kept only once: the first kept base is the script's own.
-        for a in (grouper.get_siblings(ax) if grouper is not None else [ax]):
+        for a in _twinned(ax):
             if not hasattr(a, "_panelist_base"):
                 a._panelist_base = tuple(a.get_position(original=True).bounds)
                 _own_in_layout(a)

@@ -114,10 +114,10 @@ def changed_targets(
     # What a moved Axes carries moved with it; and a carried item that moved changes the extent of
     # its Axes.
     if carries:
-        carrier = {d: a for a, ds in carries.items() for d in ds}
-        changed |= {d for c in changed for d in carries.get(c, ())} | {
-            carrier[c] for c in changed if c in carrier
-        }
+        # (twinned Axes both carry what either draws, so an item can have more than one carrier)
+        carried = {d for c in changed for d in carries.get(c, ())}
+        carriers = {a for a, ds in carries.items() if ds & changed}
+        changed |= carried | carriers
     # an inset shape is drawn in its two plots' coordinates: either one moving moves it, and only a
     # full draw shows it in the right place
     if any(
