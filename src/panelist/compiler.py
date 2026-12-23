@@ -33,6 +33,15 @@ def _f(x: float) -> str:
     return repr(0.0 if v == 0 else v)
 
 
+def _in_docstring(name: str) -> str:
+    """A file's name as it stands inside the module's docstring: read back it is the same text, and
+    it cannot end the docstring. A file name may hold quotes and backslashes; written as they are,
+    three quotes would close the docstring and make the rest of the name code that runs when the
+    module is imported, and a backslash would start an escape. (A preset's note needs none of this:
+    its id is letters, digits, - and _, and its file is named after it.)"""
+    return name.replace("\\", "\\\\").replace('"', '\\"')
+
+
 def _style_literal(st: dict) -> str:
     """A text style as a Python dict literal for the generated code: only the style keys, in a fixed
     order, numbers written by _f, so the same style always gives the same text."""
@@ -196,7 +205,7 @@ class _Emitter:
         goes once the body is known.
         """
         doc, add, W, H, targets = self.doc, self.add, self.W, self.H, self.targets
-        add(f"{LAYOUT_HEADER} {__version__} from {source_name}.")
+        add(f"{LAYOUT_HEADER} {__version__} from {_in_docstring(source_name)}.")
         # The docstring names the preset followed, how to change the module, and how to use it.
         if note:
             add(f"Follows {note}: recompile after changing it.")
