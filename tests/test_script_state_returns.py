@@ -296,3 +296,43 @@ def test_a_view_kept_under_a_new_scale_does_not_keep_that_scales_limits():
     _apply(_doc(), fig, {"a": ax})
     fig.canvas.draw()
     assert ax.get_xlim() == pytest.approx((0.85, 4.15)) and ax.get_ylim() == pytest.approx(own)
+
+
+def _shared_fig():
+    """Two plots sharing their x axis: one scale, one pair of limits, one set of locators."""
+    fig, (top, bottom) = plt.subplots(2, 1, sharex=True, figsize=(6, 4))
+    top.plot([0, 10], [0, 1])
+    bottom.plot([0, 10], [1, 0])
+    fig.canvas.draw()
+    return fig, {"a": top, "b": bottom}
+
+
+def _x_state(ax):
+    """What a shared x axis shows: its scale, its limits and where its ticks are."""
+    ax.figure.canvas.draw()
+    return ax.get_xscale(), tuple(ax.get_xlim()), list(ax.get_xticks())
+
+
+def test_ticks_set_through_two_plots_sharing_an_axis_come_back_as_the_scripts():
+    fig, t = _shared_fig()
+    targets = {"a": "Axes", "b": "Axes"}
+    own = _x_state(t["a"])
+    # the layout sets the shared axis's ticks through one plot, then through both
+    _apply(_doc(targets, ticks={"a": {"x": {"step": 5}}}), fig, t)
+    _apply(_doc(targets, ticks={"a": {"x": {"step": 5}}, "b": {"x": {"step": 2.5}}}), fig, t)
+    assert _x_state(t["a"])[2] != own[2]
+    # without them both plots show the script's ticks again, not the first plot's
+    _apply(_doc(targets), fig, t)
+    assert _x_state(t["a"]) == own and _x_state(t["b"]) == own
+    assert isinstance(t["a"].xaxis.get_major_locator(), ticker.AutoLocator)
+
+
+def test_scales_set_through_two_plots_sharing_an_axis_come_back_as_the_scripts():
+    fig, t = _shared_fig()
+    targets = {"a": "Axes", "b": "Axes"}
+    own = _x_state(t["a"])
+    both = {"a": {"x": {"scale": "symlog"}}, "b": {"x": {"scale": "log"}}}
+    _apply(_doc(targets, ticks=both), fig, t)
+    assert t["a"].get_xscale() == "log"  # the later one wins: the plots have one scale
+    _apply(_doc(targets), fig, t)
+    assert _x_state(t["a"]) == own and _x_state(t["b"]) == own

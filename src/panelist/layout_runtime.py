@@ -817,11 +817,15 @@ def _view(ax, xlim, ylim):
     # Remember the limits of this plot and every plot sharing an axis with it, before the crop
     # changes them all.
     seen = fig.__dict__.setdefault("_panelist_views", {})
+    uncropped = fig.__dict__.setdefault("_panelist_uncropped", {})
     for a in (
         ax,
         *ax.get_shared_x_axes().get_siblings(ax),
         *ax.get_shared_y_axes().get_siblings(ax),
     ):
+        # The limits this apply found before its first crop of the plot, in the scales the layout
+        # sets: what the editor shows as the plot's own limits and a crop's reset grows back to.
+        uncropped.setdefault(id(a), (a, a.get_xlim(), a.get_ylim()))
         if id(a) not in seen:
             # An axis whose scale the layout changed no longer shows the script's limits (the new
             # scale moved them), and _restore_scales gives those back: such an axis is left out
@@ -845,16 +849,17 @@ def _view(ax, xlim, ylim):
 def _restore_views(fig):
     """Give every plot whose limits the layout set the plotting code's limits and autoscale settings
     back, before the layout's current views are set again."""
-    # Setting limits turns autoscaling off, so the script's autoscale setting is put back after
-    # them.
+    # The limits before this apply's crops are noted again by _view.
+    fig.__dict__["_panelist_uncropped"] = {}
     for ax, xlim, ylim, auto_x, auto_y in fig.__dict__.get("_panelist_views", {}).values():
-        # An axis left out when the view was kept (its scale was the layout's) is skipped:
-        # _restore_scales has given its limits back already. Autoscale last, since setting limits
-        # turned it off.
-        if xlim is not None:
+        # An axis whose scale the layout has changed is left alone: _restore_scales has given its
+        # limits back already, and the layout's scale may have moved them since (the script's
+        # linear limits would be wrong on a log axis). Autoscale last, since setting limits turned
+        # it off.
+        if xlim is not None and not _rescaled(fig, ax, "x"):
             ax.set_xlim(xlim)
             ax.set_autoscalex_on(auto_x)
-        if ylim is not None:
+        if ylim is not None and not _rescaled(fig, ax, "y"):
             ax.set_ylim(ylim)
             ax.set_autoscaley_on(auto_y)
 
@@ -863,9 +868,10 @@ def _rescaled(fig, ax, name):
     """Whether the layout has changed the scale of this plot's `name` axis ("x" or "y"), or of a
     plot sharing that axis with it (they share the scale and the limits): _scale kept the script's
     scale and limits for it, and _restore_scales gives them back."""
-    kept = fig.__dict__.get("_panelist_scales", {})
-    shared = getattr(ax, f"get_shared_{name}_axes")().get_siblings(ax)
-    return any(id(getattr(a, name + "axis")) in kept for a in shared)
+    return (
+        _kept_shared(fig.__dict__.get("_panelist_scales", {}), getattr(ax, name + "axis"))
+        is not None
+    )
 
 
 _CONTENT = {
@@ -1280,10 +1286,36 @@ def _restore_look(fig):
 def _remember_tickers(fig, axis):
     """The plotting code's locators and formatter of an axis, kept once (ticks and scales change
     them)."""
-    fig.__dict__.setdefault("_panelist_tickers", {}).setdefault(
-        id(axis),
-        (axis, axis.get_major_locator(), axis.get_major_formatter(), axis.get_minor_locator()),
-    )
+    # Plots sharing an axis share its locators and formatter: they are kept once for all of them,
+    # or the second plot would keep what the layout set through the first as the script's own.
+    seen = fig.__dict__.setdefault("_panelist_tickers", {})
+    if _kept_shared(seen, axis) is None:
+        seen[id(axis)] = (
+            axis,
+            axis.get_major_locator(),
+            axis.get_major_formatter(),
+            axis.get_minor_locator(),
+        )
+
+
+def _sharing(axis):
+    """This axis and the same axis of every plot that shares it (sharex, sharey, twins): they have
+    one scale, one pair of limits, one set of locators and one formatter."""
+    # The plots sharing this axis, itself included, each with its axis of that name. matplotlib
+    # lists them for x and y; a 3D plot's z axis stands alone here.
+    shared = getattr(axis.axes, f"get_shared_{axis.axis_name}_axes", None)
+    plots = shared().get_siblings(axis.axes) if shared is not None else [axis.axes]
+    return [getattr(a, axis.axis_name + "axis") for a in plots]
+
+
+def _kept_shared(seen, axis):
+    """What `seen` (a memory keyed by id(axis)) holds for this axis or for one sharing it; None when
+    it holds nothing for any of them."""
+    # The first of the sharing axes that was kept.
+    for other in _sharing(axis):
+        if id(other) in seen:
+            return seen[id(other)]
+    return None
 
 
 def _scale(fig, ax, name, scale):
@@ -1297,8 +1329,19 @@ def _scale(fig, ax, name, scale):
     # Keep the locators and formatter, which a new scale replaces.
     _remember_tickers(fig, axis)
     seen = fig.__dict__.setdefault("_panelist_scales", {})
-    if id(axis) not in seen:  # the scale object itself: it carries symlog's linthresh, log's base
+    # Kept once for all plots sharing the axis (they have one scale): the second plot would keep
+    # the scale the layout set through the first as the script's own. The scale object itself is
+    # kept: it carries symlog's linthresh, log's base.
+    if _kept_shared(seen, axis) is None:
         own = getattr(axis, "_scale", None) or axis.get_scale()
+        # A crop this axis got from an earlier apply is still on the figure here (views are given
+        # back after the scales): the script's limits are then the ones _view kept, and they are
+        # put back now, as _restore_scales does from the next apply on.
+        cropped = fig.__dict__.get("_panelist_views", {}).get(id(ax))
+        i = {"x": 1, "y": 2}.get(name)
+        if cropped is not None and i is not None and cropped[i] is not None:
+            getattr(ax, f"set_{name}lim")(cropped[i])
+            getattr(ax, f"set_autoscale{name}_on")(cropped[i + 2])
         seen[id(axis)] = (
             ax,
             name,
@@ -1323,8 +1366,9 @@ def _restore_scales(fig):
         axis = getattr(ax, name + "axis")
         if getattr(axis, "_scale", None) is not scale and axis.get_scale() != scale:
             getattr(ax, f"set_{name}scale")(scale)
-        if id(axis) in tickers:  # set_*scale put the scale's defaults in: the script's back
-            _, major, formatter, minor = tickers[id(axis)]
+        kept = _kept_shared(tickers, axis)
+        if kept is not None:  # set_*scale put the scale's defaults in: the script's back
+            _, major, formatter, minor = kept
             axis.set_major_locator(major)
             axis.set_major_formatter(formatter)
             axis.set_minor_locator(minor)
