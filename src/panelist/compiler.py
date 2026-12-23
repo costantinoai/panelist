@@ -138,6 +138,13 @@ def module_body(source: str) -> str:
     return "\n".join(line for line in source.split("\n") if not line.startswith(HASH_LINE))
 
 
+def module_parts(source: str) -> tuple[str, str, str]:
+    """A compiled layout module in three parts: what stands above the helpers, the helpers (the same
+    text in every module that carries its own copy) and what follows them (apply_layout). A source
+    without the helpers (compiled with `runtime=`) comes back whole, as the first part."""
+    return source.partition(_RUNTIME)
+
+
 def compile_document(
     doc: dict, source_name: str = "layout.json", runtime: str | None = None, layout=None
 ) -> str:
