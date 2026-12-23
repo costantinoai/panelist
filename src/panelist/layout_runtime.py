@@ -577,6 +577,10 @@ def _style_axes(ax, roles):
             for axis in (ax.xaxis, ax.yaxis, getattr(ax, "zaxis", None)):
                 if axis is not None:
                     _remember_ticks(axis)
+                    # The offset text's own style is kept here too, before the tick settings
+                    # change: matplotlib gives it the tick labels' colour itself, so kept after
+                    # them it would be remembered in the layout's colour and never go back.
+                    _remember(axis.get_offset_text())
             # One call styles the tick labels of both axes, major and minor.
             ax.tick_params(axis="both", which="both", **kw)
         # The offset text (the '1e3' at an axis end) is styled like the tick labels.
@@ -819,12 +823,17 @@ def _view(ax, xlim, ylim):
         *ax.get_shared_y_axes().get_siblings(ax),
     ):
         if id(a) not in seen:
+            # An axis whose scale the layout changed no longer shows the script's limits (the new
+            # scale moved them), and _restore_scales gives those back: such an axis is left out
+            # here (None), or a view on the other axis would keep the new scale's limits as the
+            # script's own and put them back after the scale is gone.
+            x_own, y_own = not _rescaled(fig, a, "x"), not _rescaled(fig, a, "y")
             seen[id(a)] = (
                 a,
-                a.get_xlim(),
-                a.get_ylim(),
-                a.get_autoscalex_on(),
-                a.get_autoscaley_on(),
+                a.get_xlim() if x_own else None,
+                a.get_ylim() if y_own else None,
+                a.get_autoscalex_on() if x_own else None,
+                a.get_autoscaley_on() if y_own else None,
             )
     # Set only the limits the layout gives; the other axis keeps the script's.
     if xlim is not None:
@@ -839,11 +848,24 @@ def _restore_views(fig):
     # Setting limits turns autoscaling off, so the script's autoscale setting is put back after
     # them.
     for ax, xlim, ylim, auto_x, auto_y in fig.__dict__.get("_panelist_views", {}).values():
-        ax.set_xlim(xlim)
-        ax.set_ylim(ylim)
-        # Autoscale last, since setting limits turned it off.
-        ax.set_autoscalex_on(auto_x)
-        ax.set_autoscaley_on(auto_y)
+        # An axis left out when the view was kept (its scale was the layout's) is skipped:
+        # _restore_scales has given its limits back already. Autoscale last, since setting limits
+        # turned it off.
+        if xlim is not None:
+            ax.set_xlim(xlim)
+            ax.set_autoscalex_on(auto_x)
+        if ylim is not None:
+            ax.set_ylim(ylim)
+            ax.set_autoscaley_on(auto_y)
+
+
+def _rescaled(fig, ax, name):
+    """Whether the layout has changed the scale of this plot's `name` axis ("x" or "y"), or of a
+    plot sharing that axis with it (they share the scale and the limits): _scale kept the script's
+    scale and limits for it, and _restore_scales gives them back."""
+    kept = fig.__dict__.get("_panelist_scales", {})
+    shared = getattr(ax, f"get_shared_{name}_axes")().get_siblings(ax)
+    return any(id(getattr(a, name + "axis")) in kept for a in shared)
 
 
 _CONTENT = {
@@ -1138,13 +1160,18 @@ def _series(fig, ax, per):
             continue
         # The line and the legend keys standing for it get the same settings, so the legend matches.
         for obj in [line, *keys.get(line.get_label(), [])]:
-            # A colour colours the line and its markers alike.
+            # A colour colours the line and its markers alike (lines and line keys have markers).
             if "color" in st:
-                _put(fig, obj, "color", st["color"])
-                # Lines and line keys have markers, which take the colour too.
+                props = ("color",)
                 if hasattr(obj, "set_markerfacecolor"):
-                    _put(fig, obj, "markerfacecolor", st["color"])
-                    _put(fig, obj, "markeredgecolor", st["color"])
+                    props = ("color", "markerfacecolor", "markeredgecolor")
+                # The script's three colours are kept before any of them changes: a marker the
+                # script did not colour reports its line's colour, so read after the line was
+                # coloured it would be kept as the layout's colour and never go back.
+                for prop in props:
+                    _keep(fig, obj, prop)
+                for prop in props:
+                    _put(fig, obj, prop, st["color"])
             # Line style by name, width, marker ('none': no marker) and marker size.
             if "linestyle" in st:
                 _put(fig, obj, "linestyle", _LINESTYLES[st["linestyle"]])
@@ -1157,10 +1184,11 @@ def _series(fig, ax, per):
                 _put(fig, obj, "markersize", st["markersize_pt"])
 
 
-def _put(fig, obj, prop, value):
-    """Set obj's `prop` (set_<prop>), remembering the plotting code's value the first time
-    (_restore_look)."""
-    # The first time this property of this object changes, keep the plotting code's value (a copy,
+def _keep(fig, obj, prop):
+    """Remember the plotting code's value of obj's `prop` (get_<prop>), the first time only, for
+    _restore_look. _put does this itself; call it first for a property whose reported value follows
+    another property that is about to change (a marker's colour follows its line's)."""
+    # The first time this property of this object is kept, store the plotting code's value (a copy,
     # for arrays).
     seen = fig.__dict__.setdefault("_panelist_look", {})
     if (id(obj), prop) not in seen:
@@ -1174,7 +1202,13 @@ def _put(fig, obj, prop, value):
                 obj._unscaled_dash_pattern
             )  # the whole dash pattern: get_linestyle says "--" for any of them
         seen[(id(obj), prop)] = (obj, prop, v.copy() if hasattr(v, "copy") else v)
-    # Then set the layout's value.
+
+
+def _put(fig, obj, prop, value):
+    """Set obj's `prop` (set_<prop>), remembering the plotting code's value the first time
+    (_restore_look)."""
+    # Keep the plotting code's value, then set the layout's.
+    _keep(fig, obj, prop)
     getattr(obj, "set_" + prop)(value)
 
 
@@ -1455,6 +1489,10 @@ def _look_shown(fig, ax, show):
     # the offset text.
     if "tick_labels" in show:
         for axis in (ax.xaxis, ax.yaxis):
+            # The offset text's visibility is kept before the tick settings change: matplotlib
+            # shows or hides it itself whenever the labels of a side are switched, so kept after
+            # them it would be remembered as hidden and stay hidden when the labels come back.
+            _keep(fig, axis.get_offset_text(), "visible")
             for which in ("major", "minor"):
                 _tick(fig, axis, which, "label1On", show["tick_labels"])
                 # Hiding also hides the second side's labels; showing leaves that side as the script
@@ -1570,8 +1608,15 @@ def _paint(fig, a, new):
             if isinstance(a, matplotlib.lines.Line2D)
             else ("facecolor", "edgecolor")
         )
+        # All of them are read and kept before one changes: a marker the script did not colour
+        # reports its line's colour, so read after the line was recoloured it would be taken for the
+        # series that owns the new colour (a palette of the script's own colours in another order)
+        # and painted a second time.
+        olds = [_orig(fig, a, prop) for prop in props]
         for prop in props:
-            c = swap(_orig(fig, a, prop))
+            _keep(fig, a, prop)
+        for prop, old in zip(props, olds):
+            c = swap(old)
             if c is not None:
                 _put(fig, a, prop, c)
     # A collection: colours one per element; those of a series change, the others keep their own.
