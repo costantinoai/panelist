@@ -45,7 +45,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 
-from matplotlib import font_manager  # noqa: E402
+from matplotlib import font_manager, ticker  # noqa: E402
 
 from . import __version__  # noqa: E402
 from .adapters import load_adapter  # noqa: E402
@@ -246,10 +246,38 @@ class Session:
         not take it, the same check apply_layout makes, so a host never keeps a text the next render
         would refuse."""
         # Apply the edit (validated); with a figure open, also check that the figure can take it.
-        doc = apply_edit(Session._parse(text), edit)
+        before = Session._parse(text)
+        doc = apply_edit(before, edit)
         if self.renderer is not None:
             self._check_binding(doc)
+            self._check_tick_steps(before, doc)
         return {"text": dump(doc)}
+
+    def _check_tick_steps(self, before: dict, doc: dict) -> None:
+        """A tick step the edit sets must not ask for more ticks than matplotlib allows on one axis
+        (Locator.MAXTICKS): 0.5 typed for an axis that runs to a million is refused with the
+        numbers, where the generated module would only warn and draw automatic ticks (runtime
+        `_Every`). Steps the layout already had are not checked again, so a layout that holds such
+        a step can still be edited."""
+        targets = self.renderer.targets
+        for name, per_axis in doc.get("ticks", {}).items():
+            for axis_name, spec in per_axis.items():
+                # Only a step this edit set or changed.
+                step = spec.get("step")
+                had = before.get("ticks", {}).get(name, {}).get(axis_name, {}).get("step")
+                if step is None or step == had:
+                    continue
+                # The axis as the figure shows it now (a plot without that axis: nothing to check).
+                axis = getattr(targets.get(name), axis_name + "axis", None)
+                if axis is None:
+                    continue
+                low, high = sorted(float(v) for v in axis.get_view_interval())
+                count = (high - low) / step
+                if count > ticker.Locator.MAXTICKS:
+                    raise ValueError(
+                        f"a tick every {step:g} would be {count:,.0f} ticks on the {axis_name} axis of "
+                        f"{name!r}, which runs from {low:g} to {high:g}: choose a larger step"
+                    )
 
     def _check_binding(self, doc: dict) -> None:
         """A text in plot coordinates moves only as far as its plot (a panel moved as a whole
