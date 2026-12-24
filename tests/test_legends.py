@@ -143,3 +143,33 @@ def test_columns_with_a_palette_give_the_script_colours_back_when_both_go():
     _apply(_doc(), fig, t)
     assert [matplotlib.colors.to_hex(h.get_color()) for h in t["a.legend"].legend_handles] == own
     plt.close(fig)
+
+
+def test_a_legend_in_new_columns_has_no_empty_title_row():
+    """Four entries in four columns are one row: the frame is as tall as one row after the first
+    apply (a fresh run, the published figure), and a second apply changes nothing. (The entries
+    were laid out again with a new, shown title row, so the frame was one row too tall until a
+    second apply hid it.)"""
+    fig, t = _fig()
+    leg = t["a.legend"]
+    fig.canvas.draw()
+    four_rows = leg.get_window_extent().height
+    _apply(_doc({"a.legend": {"ncols": 4}}), fig, t)
+    once = leg.get_window_extent().height
+    # one row of the script's four, without a title row
+    assert not leg._legend_title_box.get_visible()
+    assert once < four_rows / 2
+    # idempotent: the same layout again draws the same legend
+    _apply(_doc({"a.legend": {"ncols": 4}}), fig, t)
+    assert leg.get_window_extent().height == pytest.approx(once)
+
+
+def test_a_legend_in_new_columns_keeps_its_title():
+    """The script's title, or the layout's, is still shown above the new columns."""
+    fig, t = _fig()
+    leg = t["a.legend"]
+    leg.set_title("Series")
+    _apply(_doc({"a.legend": {"ncols": 2}}), fig, t)
+    assert leg.get_title().get_text() == "Series" and leg._legend_title_box.get_visible()
+    _apply(_doc({"a.legend": {"ncols": 4, "title": "Runs"}}), fig, t)
+    assert leg.get_title().get_text() == "Runs" and leg._legend_title_box.get_visible()
