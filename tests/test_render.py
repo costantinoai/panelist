@@ -484,3 +484,74 @@ def test_a_partial_patch_is_part_of_the_picture_the_next_full_draw_is_compared_w
     assert fast["partial"] and fast["exact"]
     refresh = rend.render(new, 900, exact=True, have=fast["picture"])
     assert "png" not in refresh and "patch" not in refresh
+
+
+def same_boxes(a, b) -> bool:
+    """Whether two lists of boxes ([x, y, w, h] in pixels, or None for a text not shown) are the
+    same to a hundredth of a pixel."""
+    return len(a) == len(b) and all(
+        (p is None and q is None)
+        or (p is not None and q is not None and np.allclose(p, q, atol=0.01))
+        for p, q in zip(a, b)
+    )
+
+
+def subfigure_fig():
+    """A plot in a subfigure and a figure text, both named: moving either changes a box the
+    render reports for something no target names (the subfigure) or lists among the figure's
+    texts."""
+    import matplotlib.pyplot as plt
+
+    fig = plt.figure(figsize=(5, 3))
+    left, right = fig.subfigures(1, 2)
+    free = left.subplots()
+    free.plot([0, 1], [0, 1])
+    inner = right.subplots()
+    inner.plot([0, 1], [1, 0])
+    right.suptitle("In a subfigure")
+    note = fig.text(0.5, 0.02, "A note", ha="center")
+    return fig, {"free": free, "inner": inner, "note": note}
+
+
+SUBFIGURE_DOC = {
+    "panelist": 1,
+    "page": {"width_mm": 127, "height_mm": 76.2},
+    "targets": {"free": {"type": "Axes"}, "inner": {"type": "Axes"}, "note": {"type": "Text"}},
+}
+
+
+@pytest.mark.parametrize("partial", [False, True])
+@pytest.mark.parametrize(
+    "edit, names",
+    [
+        ({"op": "place_axes", "target": "inner", "rect_mm": [70, 6, 40, 30]}, ["inner"]),
+        ({"op": "translate_target", "target": "note", "dx_mm": 12, "dy_mm": -8}, ["note"]),
+    ],
+)
+def test_boxes_of_unnamed_artists_and_figure_texts_follow_a_moved_target(edit, names, partial):
+    """After one target moved (a full draw of the changed targets, or a partial redraw of the
+    selection), the report's boxes for what no target names and for the figure's texts are those
+    a fresh figure reports: they were only measured again after a whole-page change."""
+    fig, t = subfigure_fig()
+    apply_document(SUBFIGURE_DOC, fig, t)
+    rend = Renderer(fig, t)
+    first = rend.render(SUBFIGURE_DOC, 600)
+    # the selection is prepared for a partial redraw, or nothing is (a full draw)
+    if partial:
+        rend.prepare(names)
+        rend.idle()
+    new = apply_edit(SUBFIGURE_DOC, edit)
+    apply_document(new, fig, t)
+    out = rend.render(new, 600, changed_targets(SUBFIGURE_DOC, new, rend.dependents))
+    assert out["partial"] == partial
+    # a fresh figure with the same layout
+    fresh_fig, fresh_t = subfigure_fig()
+    apply_document(new, fresh_fig, fresh_t)
+    fresh = Renderer(fresh_fig, fresh_t).render(new, 600)
+    texts = lambda r: [ft["box"] for ft in r["figure_texts"]]  # noqa: E731
+    assert same_boxes(out["unbound"], fresh["unbound"])
+    assert same_boxes(texts(out), texts(fresh))
+    # and they did change with the move, so the comparison above means something
+    assert not (
+        same_boxes(first["unbound"], fresh["unbound"]) and same_boxes(texts(first), texts(fresh))
+    )
