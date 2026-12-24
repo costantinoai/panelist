@@ -607,6 +607,32 @@ def _style_axes(ax, roles):
             _style_axes(cb.ax, {r: roles[r] for r in ("axis_label", "tick_label") if r in roles})
 
 
+def _axes_in(artist):
+    """Every Axes under a figure, a subfigure or an Axes (its insets), in the order
+    `findobj(Axes)` gives them: an artist's children first, then the artist itself. Only figures
+    and Axes hold Axes, so only those are walked; findobj visits every line, tick and text of the
+    figure for the same list, and every apply asks for it several times."""
+    found = []
+    # What a figure or an Axes holds that can hold Axes itself: subfigures and Axes (insets).
+    for child in artist.get_children():
+        if isinstance(child, (matplotlib.axes.Axes, matplotlib.figure.FigureBase)):
+            found += _axes_in(child)
+    # Then the artist itself, when it is an Axes (a figure is not listed).
+    if isinstance(artist, matplotlib.axes.Axes):
+        found.append(artist)
+    return found
+
+
+def _figures_in(fig):
+    """A figure's subfigures, at every depth, and then the figure itself: the order of
+    `findobj(FigureBase)`, without visiting what the figures hold."""
+    found = []
+    # Each subfigure's own subfigures come before it, and the figure asked about comes last.
+    for sub in fig.subfigs:
+        found += _figures_in(sub)
+    return found + [fig]
+
+
 def _style_figure(fig, roles, named):
     """Every text in the figure (styles.all_text): every Axes, and in the figure and its subfigures
     the titles (suptitle: title; supxlabel, supylabel: axis_label), legends and other texts
@@ -614,11 +640,11 @@ def _style_figure(fig, roles, named):
     # Named Text targets are styled by their own role, after this.
     named = {id(x) for x in named}
     # Every Axes, also those in subfigures, by the same rules as a named one.
-    for ax in fig.findobj(matplotlib.axes.Axes):
+    for ax in _axes_in(fig):
         _style_axes(ax, roles)
     # Then the figure and each subfigure: their figure-level titles and texts by kind, and their
     # legends.
-    for f in fig.findobj(matplotlib.figure.FigureBase):
+    for f in _figures_in(fig):
         sup = {
             id(getattr(f, "_suptitle", None)): "title",
             id(getattr(f, "_supxlabel", None)): "axis_label",
@@ -762,19 +788,25 @@ def _restore_legends(fig, columned=()):
             leg.set_loc(loc)
 
 
+def _owned(fig):
+    """The texts and shapes the layout owns: the figure's own texts and artists that carry its gid
+    prefix (every one is made with fig.text or fig.add_artist, so nothing else needs a look)."""
+    return [a for a in [*fig.texts, *fig.artists] if (a.get_gid() or "").startswith(_GID)]
+
+
 def _owned_zorder(fig, key, z):
     """The z-order of a shape or text the layout owns (found by its gid)."""
-    for a in fig.findobj(lambda o: o.get_gid() == _GID + key):
-        a.set_zorder(z)
+    # An inset shape is several artists under one gid (its box and its lines): all of them.
+    for a in _owned(fig):
+        if a.get_gid() == _GID + key:
+            a.set_zorder(z)
 
 
 def _clear_owned_texts(fig):
     """Remove the previous document's text set before creating the current set."""
-    # The layout's own texts and shapes carry its gid prefix; every apply removes them and draws the
-    # current ones.
-    for a in [*fig.texts, *fig.artists]:
-        if (a.get_gid() or "").startswith(_GID):
-            a.remove()
+    # Every apply removes the layout's own texts and shapes and draws the current ones.
+    for a in _owned(fig):
+        a.remove()
 
 
 def _owned_text(fig, key, text, st, ha, va, anchor=None, at=None, box=None):
@@ -1276,16 +1308,23 @@ def _tick(fig, axis, which, key, value):
             key,
             kw[key] if key in kw else _tick_default(axis, which, key),
         )
-    # Then set it for the axis's ticks, present and future.
+    # Then set it for the axis's ticks, present and future, and note it as changed: only a changed
+    # setting needs giving back (_restore_look).
+    fig.__dict__.setdefault("_panelist_ticks_changed", set()).add((id(axis), which, key))
     axis.set_tick_params(which=which, **{key: value})
 
 
 def _restore_look(fig):
     """Give back every tick setting and artist property the look and series settings changed, so a
     removed look setting shows the plotting code's value again."""
-    # Tick settings first, then the properties set through _put.
-    for axis, which, key, v in fig.__dict__.get("_panelist_tick_look", {}).values():
-        axis.set_tick_params(which=which, **{key: v})
+    # Tick settings first, then the properties set through _put. Only the tick settings changed
+    # since they were last given back: the others still hold the plotting code's value, and giving
+    # one back goes through every tick of its axis. The note is emptied once all are back.
+    changed = fig.__dict__.get("_panelist_ticks_changed", set())
+    for name, (axis, which, key, v) in fig.__dict__.get("_panelist_tick_look", {}).items():
+        if name in changed:
+            axis.set_tick_params(which=which, **{key: v})
+    changed.clear()
     for obj, prop, v in fig.__dict__.get("_panelist_look", {}).values():
         getattr(obj, "set_" + prop)(v)
 
@@ -1495,11 +1534,7 @@ def _plots(fig, exclude=()):
     # Every Axes (also in subfigures) except colorbars, which matplotlib marks with `_colorbar`, and
     # the excluded ones.
     ex = {id(a) for a in exclude}
-    return [
-        a
-        for a in fig.findobj(matplotlib.axes.Axes)
-        if not hasattr(a, "_colorbar") and id(a) not in ex
-    ]
+    return [a for a in _axes_in(fig) if not hasattr(a, "_colorbar") and id(a) not in ex]
 
 
 def _axes_look(fig, ax, s):
@@ -1734,7 +1769,7 @@ def _recolor(fig, colors, axes, exclude=()):
     legends = []
     if axes is None:
         axes = _plots(fig, exclude)
-        legends = [leg for f in fig.findobj(matplotlib.figure.FigureBase) for leg in f.legends]
+        legends = [leg for f in _figures_in(fig) for leg in f.legends]
     # The n-th series colour takes the n-th palette colour; a short palette repeats.
     keys = _series_keys(fig, axes)
     if len(keys) > len(colors):
