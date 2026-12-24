@@ -851,9 +851,20 @@ def _scale_params(axis) -> dict:
 
 
 def _dependents(targets: dict) -> dict[str, set[str]]:
-    """For each bound Axes, the other bound artists drawn by it, which move whenever it moves: its
-    legends and the texts it draws (Axes-level texts). Read from the live artists, never from
-    names."""
+    """For each bound Axes, the other bound artists that move whenever it moves: the legends and
+    texts it draws, and the Axes twinned with it together with what those draw (matplotlib gives
+    twins one position). Read from the live artists, never from names."""
+    drawn = _drawn_by(targets)
+    out = {name: set(carried) for name, carried in drawn.items()}
+    # Twins carry each other, and each carries what the other draws.
+    for name, twins in _twins(targets).items():
+        for twin in twins:
+            out.setdefault(name, set()).update({twin}, drawn.get(twin, ()))
+    return out
+
+
+def _drawn_by(targets: dict) -> dict[str, set[str]]:
+    """For each bound Axes, the bound legends and texts it draws."""
     # Each bound artist's owner: a legend's parent, a text's Axes; when that owner is another bound
     # target, record it.
     by_artist = {id(a): n for n, a in targets.items()}
@@ -866,6 +877,19 @@ def _dependents(targets: dict) -> dict[str, set[str]]:
         )
         if owner is not None and id(owner) in by_artist and by_artist[id(owner)] != name:
             out.setdefault(by_artist[id(owner)], set()).add(name)
+    return out
+
+
+def _twins(targets: dict) -> dict[str, set[str]]:
+    """For each bound Axes that has bound twins, their names (the runtime's `_twinned` says which
+    Axes are twinned)."""
+    by_artist = {id(a): n for n, a in targets.items()}
+    out: dict[str, set[str]] = {}
+    for name, artist in targets.items():
+        # The twins that are targets too, itself left out (an artist without twins is alone).
+        twins = {by_artist[id(a)] for a in runtime()._twinned(artist) if id(a) in by_artist}
+        if twins - {name}:
+            out[name] = twins - {name}
     return out
 
 
