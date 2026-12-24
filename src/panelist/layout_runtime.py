@@ -1379,6 +1379,44 @@ def _restore_scales(fig):
         getattr(ax, f"set_autoscale{name}_on")(auto)
 
 
+def _tick_overflow(step, low, high):
+    """How many ticks a tick every `step` asks for between two limits, when that is more than
+    matplotlib allows on one axis (Locator.MAXTICKS, 1000); None when the step fits. The one rule
+    for the locator below and for the editor's edit service, which refuses such a step."""
+    # Limits that are not finite numbers count as fitting: matplotlib deals with them.
+    count = abs(high - low) / step
+    return count if matplotlib.ticker.Locator.MAXTICKS < count < float("inf") else None
+
+
+class _Every(matplotlib.ticker.MultipleLocator):
+    """A tick every `step`, as matplotlib's MultipleLocator, unless that is more ticks than
+    matplotlib allows on one axis: then automatic ticks, with a warning.
+
+    MultipleLocator only logs past that limit and goes on making the ticks. A step far too small
+    for the axis (0.5 on an axis that runs to a million) then draws for minutes and can use up the
+    memory: in the editor, a figure that never appears.
+    """
+
+    def __init__(self, step):
+        """A tick every `step` data units."""
+        super().__init__(step)
+        self._step = step  # kept here: MultipleLocator has no public way to read it back
+
+    def tick_values(self, vmin, vmax):
+        """The ticks between `vmin` and `vmax`: every step, or automatic ones (and a warning) when
+        the step asks for too many."""
+        count = _tick_overflow(self._step, vmin, vmax)
+        if count is None:
+            return super().tick_values(vmin, vmax)
+        warnings.warn(
+            f"layout ticks: a tick every {self._step:g} would be {count:,.0f} ticks between "
+            f"{vmin:g} and {vmax:g}; automatic ticks are drawn instead"
+        )
+        # About ten ticks at round numbers, as matplotlib places them by default.
+        auto = matplotlib.ticker.MaxNLocator(nbins=9, steps=[1, 2, 2.5, 5, 10])
+        return auto.tick_values(vmin, vmax)
+
+
 def _ticks(fig, ax, name, spec):
     """One plot axis's ticks (see AGENTS.md, `ticks`), remembering the plotting code's locators and
     formatter first."""
@@ -1393,7 +1431,7 @@ def _ticks(fig, ax, name, spec):
     if "at" in spec:
         axis.set_major_locator(T.FixedLocator(spec["at"]))
     elif "step" in spec:
-        axis.set_major_locator(T.MultipleLocator(spec["step"]))
+        axis.set_major_locator(_Every(spec["step"]))
     elif "max_n" in spec:  # at most N ticks: N - 1 intervals
         axis.set_major_locator(T.MaxNLocator(nbins=spec["max_n"] - 1))
     # How tick labels are written: a format, or decimals alone.
