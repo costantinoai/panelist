@@ -112,6 +112,46 @@ def test_the_render_reports_the_script_s_own_limits_under_a_crop():
     assert info["xlim"] == pytest.approx([0.2, 0.8]) and info["own_xlim"] == pytest.approx(own)
 
 
+@pytest.mark.parametrize("scale_first", [True, False])
+def test_the_render_reports_the_uncropped_limits_under_a_scale_the_layout_sets(scale_first):
+    """A crop of x on a plot whose y scale the layout changes: whichever of the two the figure saw
+    first, the plot shows the limits of a fresh figure, and its own limits are those before the
+    crop in the layout's scales. (With the crop first, the script's linear y limits were put back
+    on the log axis and reported as the plot's own.)"""
+    from panelist.render import Renderer
+
+    fig, t = make_fig()
+    own_x = list(t["left"].get_xlim())
+    cropped = with_views({"left": {"xlim": [0.2, 0.8]}})
+    both = copy.deepcopy(cropped)
+    both["ticks"] = {"left": {"y": {"scale": "log"}}}
+    # the crop alone first, or the crop and the scale at once
+    if not scale_first:
+        apply_document(cropped, fig, t)
+    apply_document(both, fig, t)
+    info = Renderer(fig, t).render(both, 600)["targets"]["left"]
+    assert info["yscale"] == "log" and info["xlim"] == pytest.approx([0.2, 0.8])
+    assert info["own_xlim"] == pytest.approx(own_x)
+    # y is not cropped: its own limits are the ones the log scale shows, as on a fresh figure
+    assert info["own_ylim"] == pytest.approx(info["ylim"])
+    fresh_fig, fresh_t = make_fig()
+    apply_document(both, fresh_fig, fresh_t)
+    fresh = Renderer(fresh_fig, fresh_t).render(both, 600)["targets"]["left"]
+    assert (info["xlim"], info["ylim"]) == (
+        pytest.approx(fresh["xlim"]),
+        pytest.approx(fresh["ylim"]),
+    )
+    assert (info["own_xlim"], info["own_ylim"]) == (
+        pytest.approx(fresh["own_xlim"]),
+        pytest.approx(fresh["own_ylim"]),
+    )
+    # a plot the layout no longer crops reports its limits as its own
+    plain = make_doc()
+    apply_document(plain, fig, t)
+    info = Renderer(fig, t).render(plain, 600)["targets"]["left"]
+    assert info["own_xlim"] == pytest.approx(own_x) and info["xlim"] == pytest.approx(own_x)
+
+
 def test_crops_of_shared_axes_give_back_the_script_s_own_limits():
     # cropping a sharex plot changes its sibling before the sibling's
     # limits were kept

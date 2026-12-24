@@ -203,3 +203,136 @@ def test_twinned_axes_moved_together_come_back_exactly():
     _apply(moved, fig, targets)
     _apply(_doc({"a": "Axes", "twin": "Axes"}), fig, targets)
     assert (t["a"].get_position().bounds, twin.get_position().bounds) == own
+
+
+def _marker_fig():
+    """Two lines with markers the script did not colour: each marker follows its line's colour."""
+    fig, ax = plt.subplots(figsize=(6, 4))
+    ax.plot([0, 1], [0, 1], marker="o", label="one", color="#1f77b4")
+    ax.plot([0, 1], [1, 0], marker="s", label="two", color="#ff7f0e")
+    ax.legend()
+    return fig, {"a": ax}
+
+
+def _line_colours(line):
+    """A line's colour, marker face colour and marker edge colour, as hex."""
+    hexed = matplotlib.colors.to_hex
+    return (
+        hexed(line.get_color()),
+        hexed(line.get_markerfacecolor()),
+        hexed(line.get_markeredgecolor()),
+    )
+
+
+def test_a_series_colour_gives_the_marker_colours_back():
+    fig, t = _marker_fig()
+    _apply(_doc(series={"a": {"one": {"color": "#cc0000"}}}), fig, t)
+    assert _line_colours(t["a"].lines[0]) == ("#cc0000",) * 3
+    # the layout drops the colour: line and markers are the script's again, in the plot and its
+    # legend key
+    _apply(_doc(), fig, t)
+    assert _line_colours(t["a"].lines[0]) == ("#1f77b4",) * 3
+    assert _line_colours(t["a"].get_legend().legend_handles[0]) == ("#1f77b4",) * 3
+
+
+def test_a_palette_of_the_scripts_colours_in_another_order_keeps_markers_with_their_lines():
+    fig, t = _marker_fig()
+    swapped = {"figure": {"palette": {"name": "swapped", "colors": ["#ff7f0e", "#1f77b4"]}}}
+    _apply(_doc(look=swapped), fig, t)
+    # each line takes the other's colour, and its markers and legend key go with it
+    for i, want in enumerate(["#ff7f0e", "#1f77b4"]):
+        assert _line_colours(t["a"].lines[i]) == (want,) * 3
+        assert _line_colours(t["a"].get_legend().legend_handles[i]) == (want,) * 3
+    # without the palette the script's colours are back
+    _apply(_doc(), fig, t)
+    for i, want in enumerate(["#1f77b4", "#ff7f0e"]):
+        assert _line_colours(t["a"].lines[i]) == (want,) * 3
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_the_offset_text_comes_back_with_the_tick_labels(side):
+    # an axis with an offset text ('1e6'), its labels on either side
+    fig, ax = plt.subplots(figsize=(6, 4))
+    ax.plot([0, 1], [1e6, 2e6])
+    if side == "right":
+        ax.yaxis.tick_right()
+    offset = ax.yaxis.get_offset_text()
+    _apply(_doc(look={"figure": {"show": {"tick_labels": False}}}), fig, {"a": ax})
+    assert not offset.get_visible()
+    _apply(_doc(), fig, {"a": ax})
+    assert offset.get_visible()
+
+
+def test_the_offset_text_colour_comes_back_with_the_tick_labels():
+    fig, ax = plt.subplots(figsize=(6, 4))
+    ax.plot([0, 1], [1e6, 2e6])
+    offset = ax.yaxis.get_offset_text()
+    own = offset.get_color(), offset.get_fontsize()
+    styled = {"roles": {"tick_label": {"size": 6, "color": "#00aa00"}}, "apply_to": ["a"]}
+    _apply(_doc(styles=styled), fig, {"a": ax})
+    assert (offset.get_color(), offset.get_fontsize()) == ("#00aa00", 6)
+    _apply(_doc(), fig, {"a": ax})
+    assert (offset.get_color(), offset.get_fontsize()) == own
+
+
+def test_a_view_kept_under_a_new_scale_does_not_keep_that_scales_limits():
+    # data below zero: a log scale moves the y limits
+    fig, ax = plt.subplots(figsize=(6, 4))
+    ax.plot([1, 2, 3, 4], [-1.0, 0.5, 2.0, 3.0])
+    fig.canvas.draw()
+    own = ax.get_ylim()
+    cropped = {"a": {"xlim": [1.5, 3.5], "typed": True}}
+    # the first layout this figure sees crops x and puts y on a log scale
+    _apply(_doc(views=cropped, ticks={"a": {"y": {"scale": "log"}}}), fig, {"a": ax})
+    fig.canvas.draw()
+    assert ax.get_ylim() != own
+    # without the scale, y shows the script's own limits again; the crop stays
+    _apply(_doc(views=cropped), fig, {"a": ax})
+    fig.canvas.draw()
+    assert ax.get_yscale() == "linear"
+    assert ax.get_ylim() == pytest.approx(own)
+    assert ax.get_xlim() == (1.5, 3.5)
+    # and without the crop, x too
+    _apply(_doc(), fig, {"a": ax})
+    fig.canvas.draw()
+    assert ax.get_xlim() == pytest.approx((0.85, 4.15)) and ax.get_ylim() == pytest.approx(own)
+
+
+def _shared_fig():
+    """Two plots sharing their x axis: one scale, one pair of limits, one set of locators."""
+    fig, (top, bottom) = plt.subplots(2, 1, sharex=True, figsize=(6, 4))
+    top.plot([0, 10], [0, 1])
+    bottom.plot([0, 10], [1, 0])
+    fig.canvas.draw()
+    return fig, {"a": top, "b": bottom}
+
+
+def _x_state(ax):
+    """What a shared x axis shows: its scale, its limits and where its ticks are."""
+    ax.figure.canvas.draw()
+    return ax.get_xscale(), tuple(ax.get_xlim()), list(ax.get_xticks())
+
+
+def test_ticks_set_through_two_plots_sharing_an_axis_come_back_as_the_scripts():
+    fig, t = _shared_fig()
+    targets = {"a": "Axes", "b": "Axes"}
+    own = _x_state(t["a"])
+    # the layout sets the shared axis's ticks through one plot, then through both
+    _apply(_doc(targets, ticks={"a": {"x": {"step": 5}}}), fig, t)
+    _apply(_doc(targets, ticks={"a": {"x": {"step": 5}}, "b": {"x": {"step": 2.5}}}), fig, t)
+    assert _x_state(t["a"])[2] != own[2]
+    # without them both plots show the script's ticks again, not the first plot's
+    _apply(_doc(targets), fig, t)
+    assert _x_state(t["a"]) == own and _x_state(t["b"]) == own
+    assert isinstance(t["a"].xaxis.get_major_locator(), ticker.AutoLocator)
+
+
+def test_scales_set_through_two_plots_sharing_an_axis_come_back_as_the_scripts():
+    fig, t = _shared_fig()
+    targets = {"a": "Axes", "b": "Axes"}
+    own = _x_state(t["a"])
+    both = {"a": {"x": {"scale": "symlog"}}, "b": {"x": {"scale": "log"}}}
+    _apply(_doc(targets, ticks=both), fig, t)
+    assert t["a"].get_xscale() == "log"  # the later one wins: the plots have one scale
+    _apply(_doc(targets), fig, t)
+    assert _x_state(t["a"]) == own and _x_state(t["b"]) == own

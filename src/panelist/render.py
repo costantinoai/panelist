@@ -635,9 +635,9 @@ class Renderer:
         info["xscale_params"], info["yscale_params"] = (
             _scale_params(a) for a in (artist.xaxis, artist.yaxis)
         )
-        own = self.fig.__dict__.get("_panelist_views", {}).get(
+        own = self.fig.__dict__.get("_panelist_uncropped", {}).get(
             id(artist)
-        )  # the script's own, before a crop
+        )  # the limits before the layout's crop, in the layout's scales (runtime _view)
         info["own_xlim"], info["own_ylim"] = (
             ([float(v) for v in own[1]], [float(v) for v in own[2]])
             if own
