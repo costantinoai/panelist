@@ -8,6 +8,7 @@ from __future__ import annotations
 import matplotlib.image
 import matplotlib.text
 
+from .apply import runtime
 from .units import MM_PER_INCH, rect_fraction_to_mm
 
 
@@ -19,15 +20,15 @@ def _rect_mm(fig, bounds) -> tuple:
 def inventory(fig) -> dict:
     """Return {'page_mm', 'axes', 'texts', 'legends'} describing fig, in creation order."""
     W, H = (round(float(v * MM_PER_INCH), 2) for v in fig.get_size_inches())
-    # Each Axes with its original position (the one set, before a fixed aspect shrinks the drawn
-    # box) and a summary of what it draws, to recognise it when choosing names.
+    # Each Axes with the rect it is given (by the script, or by a locator of its own; before a fixed
+    # aspect shrinks the drawn box) and a summary of what it draws, to recognise it when choosing names.
     axes = []
     for i, ax in enumerate(fig.axes):
         axes.append(
             {
                 "index": i,
                 "class": type(ax).__name__,
-                "rect_mm": _rect_mm(fig, ax.get_position(original=True).bounds),
+                "rect_mm": _rect_mm(fig, runtime()._allocated(ax)),
                 "title": ax.get_title(),
                 "xlabel": ax.get_xlabel(),
                 "ylabel": ax.get_ylabel(),

@@ -46,10 +46,11 @@ import matplotlib
 matplotlib.use("Agg")
 
 from matplotlib import font_manager  # noqa: E402
+from matplotlib.axes import Axes  # noqa: E402
 
 from . import __version__  # noqa: E402
 from .adapters import load_adapter  # noqa: E402
-from .apply import load_module  # noqa: E402
+from .apply import load_module, runtime  # noqa: E402
 from .compiler import compile_document  # noqa: E402
 from .document import dump, total_offset, validate  # noqa: E402
 from .edits import apply_edit  # noqa: E402
@@ -248,8 +249,38 @@ class Session:
         # Apply the edit (validated); with a figure open, also check that the figure can take it.
         doc = apply_edit(Session._parse(text), edit)
         if self.renderer is not None:
+            self._keep_followers(doc, edit)  # may drop places from doc
             self._check_binding(doc)
         return {"text": dump(doc)}
+
+    def _keep_followers(self, doc: dict, edit: dict) -> None:
+        """A plot that the plotting code keeps beside or inside another one (the colorbar of
+        make_axes_locatable, an inset) has no place of its own: it goes where that one goes. An edit
+        that only moves or resizes such plots is refused; any other (a new page size places every
+        plot, a crop also sets limits) is made without a place for them."""
+        followers = {
+            n
+            for n, o in self.renderer.targets.items()
+            if isinstance(o, Axes) and runtime()._follower(o)
+        }
+        if not followers:
+            return
+        # The single steps of the edit, those inside batches too.
+        steps, todo = [], [edit]
+        while todo:
+            step = todo.pop()
+            todo += step.get("edits", [])
+            steps += [step] if step["op"] != "batch" else []
+        if steps and all(s["op"] == "place_axes" and s["target"] in followers for s in steps):
+            raise ValueError(
+                f"cannot move or resize {steps[-1]['target']!r}: the plotting code keeps it beside "
+                "or inside another plot; move or resize that one"
+            )
+        # Without their places, also those an earlier version stored (they never had an effect).
+        if "place" in doc:
+            doc["place"] = [p for p in doc["place"] if p["target"] not in followers]
+            if not doc["place"]:
+                doc.pop("place")
 
     def _check_binding(self, doc: dict) -> None:
         """A text in plot coordinates moves only as far as its plot (a panel moved as a whole

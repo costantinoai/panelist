@@ -89,9 +89,10 @@ def changed_targets(
     """The targets, and the owned texts and shapes (as gids), whose position may differ between
     `old` and `new`; None when the change needs a full draw (see the module docstring).
 
-    `carries`: what each Axes carries on the live figure (its legends and texts,
-    render._dependents): ownership, not layout, so a moved Axes moves them too, and the Axes' drawn
-    extent changes with what it carries.
+    `carries`: what each Axes carries on the live figure (its legends and texts, the Axes kept
+    beside or inside it, render._dependents): ownership, not layout, so a moved Axes moves them too,
+    and the Axes' drawn extent changes with what it carries. Axes no target names are in it under
+    one name that is never prepared, so moving their plot is always a full draw.
     """
     if any(old.get(k) != new.get(k) for k in WIDE_KEYS):
         return None

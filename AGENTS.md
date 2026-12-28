@@ -340,6 +340,13 @@ In VS Code the backend's stderr is not shown while it runs: when the backend sto
 - The user's presets are read from the folders in `$PANELIST_STYLES` (os.pathsep-separated), else `$XDG_CONFIG_HOME/panelist/styles` (default `~/.config/panelist/styles`). A bad file, or one named like a built-in, is skipped and reported with its path.
 - A family is a list: the first installed font is used. List only fonts that may be missing plus a font matplotlib ships (`DejaVu Sans`), because matplotlib warns once per text for every missing family.
 
+**Axes that place themselves:** a library can give an Axes a locator, which matplotlib asks at every draw where the Axes goes, whatever position is set on it (`_own_locators` tells the kinds apart by nudging the Axes, once, before the first move).
+
+- A locator that follows nothing (every plot of an `ImageGrid`, nilearn's slices) is switched off after it was asked once: the Axes stays where the script shows it and is placed like any other. With `layout_engine: "keep"` it stays on until the layout moves its Axes.
+- An Axes kept beside or inside another one (the colorbar of `make_axes_locatable`, an inset) keeps its locator: it moves and scales with that plot. It has no place of its own: a `place` or an offset that differs from its plot's is not applied, with a warning; the editor refuses such a move and stores no place for it when it places many plots (`_keep_followers`).
+- Axes that no target names and whose frame lies inside a named plot's frame (what nilearn draws in the Axes it is given) move with that plot, at its scale (`_held`, `_carry`). A named one goes only where the layout puts it.
+- `rect_mm` in the render and in `panelist inspect` is the rect the Axes is given by its locator or its position (`_allocated`).
+
 **Shapes and owned texts:**
 
 - `style`: `{"color", "fill" (boxes and ellipses), "width_pt", "dash": "solid" | "dashed" | "dotted", "heads": "end" | "start" | "both" (arrows)}`; colours are `#rrggbb`, `#rrggbbaa` or `none`. A text's `box` is `{"fill", "edge", "pad_mm"}`.

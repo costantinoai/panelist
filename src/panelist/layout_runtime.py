@@ -161,6 +161,121 @@ def _own_in_layout(ax):
     ax.__dict__.setdefault("_panelist_in_layout", ax.get_in_layout())
 
 
+def _nudged(axes, measure):
+    """What `measure()` gives while these Axes sit a little to the side: how to find out whether
+    something moves with them. They are then put back exactly as they were (both positions, and
+    whether their engine lays them out: set_position turns that off)."""
+    # The active position is read as it is: get_position() would first fit the Axes to its aspect.
+    kept = [
+        (ax, ax.get_position(original=True), ax._position.frozen(), ax.get_in_layout())
+        for ax in axes
+    ]
+    for ax, original, active, _ in kept:
+        ax.set_position(original.translated(0.01, 0.01), which="original")
+        ax.set_position(active.translated(0.01, 0.01), which="active")
+    # Measure, and put every Axes back, also when measuring fails.
+    try:
+        return measure()
+    finally:
+        for ax, original, active, in_layout in kept:
+            ax.set_position(original, which="original")
+            ax.set_position(active, which="active")
+            ax.set_in_layout(in_layout)
+
+
+def _located(ax):
+    """The rect an Axes' own locator gives it now, in fractions of the figure that holds it."""
+    renderer = ax.get_figure(root=True)._get_renderer()
+    return tuple(float(v) for v in ax.get_axes_locator()(ax, renderer).bounds)
+
+
+def _apart(a, b):
+    """Are two rects (x, y, w, h) in different places?"""
+    return any(abs(u - v) > 1e-9 for u, v in zip(a, b))
+
+
+def _moves_with(ax, plot, rect):
+    """Does the locator of `ax`, which puts it at `rect`, follow `plot`? Decided by nudging it."""
+    return _apart(rect, _nudged([plot], lambda: _located(ax)))
+
+
+def _own_locators(fig):
+    """The Axes that a locator of their own places, by id: (Axes, locator, whether it follows
+    another Axes). A locator is asked at every draw where its Axes goes, and the position set on the
+    Axes is not used. ImageGrid's and nilearn's give the same rect wherever anything is moved; the
+    one of a colorbar beside a plot (make_axes_locatable) or of an anchored inset follows that plot.
+    A locator that follows its own Axes (the plot make_axes_locatable divides, a twin, most
+    colorbars) is left out: moving that Axes works as for any other. Decided once, before the first
+    move, by nudging the Axes."""
+    if not hasattr(fig, "_panelist_locators"):
+        every = fig.findobj(matplotlib.axes.Axes)
+        placed = [ax for ax in every if ax.get_axes_locator() is not None]
+        # Where each locator puts its Axes, now and while every Axes of the figure is nudged.
+        rects = [_located(ax) for ax in placed]
+        nudged = _nudged(every, lambda: [_located(ax) for ax in placed]) if placed else []
+        fig._panelist_locators = {}
+        for ax, rect, moved in zip(placed, rects, nudged):
+            # It follows another Axes when nudging all of them moves it and nudging its own does not.
+            follows = _apart(rect, moved)
+            if not follows or not _moves_with(ax, ax, rect):
+                fig._panelist_locators[id(ax)] = (ax, ax.get_axes_locator(), follows)
+        # Where a locator follows nothing, the Axes' own position now says where it is. Set after all
+        # are decided: an inset on such an Axes moves with this.
+        for ax, rect in zip(placed, rects):
+            if id(ax) in fig._panelist_locators and not fig._panelist_locators[id(ax)][2]:
+                in_layout = ax.get_in_layout()
+                ax.set_position(rect)
+                ax.set_in_layout(in_layout)
+    return fig._panelist_locators
+
+
+def _follower(ax):
+    """Does a locator of its own keep this Axes beside or on another one?"""
+    return _own_locators(ax.get_figure(root=True)).get(id(ax), (None, None, False))[2]
+
+
+def _locators(fig, keep, targets, placed, offsets):
+    """Before anything is placed: switch off the locators that follow nothing, so their Axes stay
+    where the script shows them and move like any other. With a layout that keeps the script's
+    layout engine (`keep`) they stay on until the layout moves their Axes: some take their place
+    from that engine. An Axes that follows another plot keeps its locator: it moves and scales with
+    that plot, and a place (the names in `placed`) or an offset of its own is not applied, with a
+    warning."""
+    for ax, locator, follows in _own_locators(fig).values():
+        ax.set_axes_locator(locator if follows or keep else None)
+    plots = {n: o for n, o in targets.items() if isinstance(o, matplotlib.axes.Axes)}
+    for name, ax in plots.items():
+        if not _follower(ax):
+            continue
+        # Without a place or an offset nothing is asked of it. The same offset as the plot it follows
+        # is that plot's move (a group's, say), which reaches it already.
+        rect = _located(ax)
+        alike = [o for n, o in plots.items() if o is not ax and offsets[n] == offsets[name]]
+        moved = any(offsets[name]) and not any(_moves_with(ax, o, rect) for o in alike)
+        if name in placed or moved:
+            warnings.warn(
+                f"layout {'place' if name in placed else 'offsets'} {name!r}: not applied, because "
+                "the plotting code keeps this plot beside or inside another one; it moves with that one"
+            )
+
+
+def _allocated(ax):
+    """The rect an Axes is given, in fractions of the figure that holds it: by its own locator while
+    that is on, else the position set on it."""
+    # Only the locators _own_locators lists disagree with the position.
+    if id(ax) in _own_locators(ax.get_figure(root=True)) and ax.get_axes_locator() is not None:
+        return _located(ax)
+    return tuple(ax.get_position(original=True).bounds)
+
+
+def _put_axes(ax, bounds):
+    """Put an Axes at `bounds` (fractions of the figure that holds it), taking it off a locator that
+    would put it elsewhere at draw time (_locators gives it back on the next apply)."""
+    if id(ax) in _own_locators(ax.get_figure(root=True)):
+        ax.set_axes_locator(None)
+    ax.set_position(bounds)
+
+
 def _page(fig, w_in, h_in, targets, frame):
     """Resize the figure to the page, remembering the script's own size the first time, then put
     every artist in figure coordinates that no target covers (plots, texts, legends) where it sat in
@@ -186,24 +301,22 @@ def _page(fig, w_in, h_in, targets, frame):
     # Plots and subfigures (unless that engine places them), then figure texts and legends: each
     # keeps its mm on the page.
     if not engine:
-        _keep_unbound_plots(fig, bound, seen, frame)
+        _keep_unbound_plots(fig, bound, frame)
         _keep_subfigures(fig, seen, frame)
     _keep_unbound_texts(fig, bound, seen, frame)
     _keep_unbound_legends(fig, bound, seen, frame)
 
 
-def _keep_unbound_plots(fig, bound, seen, frame):
+def _keep_unbound_plots(fig, bound, frame):
     """Put the plots no target names, drawn on the figure itself (a subfigure's plots move with
     their subfigure), at the mm on the page where the script put them."""
     for ax in fig.axes:
-        # Named plots are placed by the layout; a subfigure's plots move with their subfigure.
-        if id(ax) in bound or ax.get_figure(root=False) is not fig:
+        # Named plots are placed by the layout; a subfigure's plots move with their subfigure, and
+        # one that its locator keeps beside another plot moves with that plot.
+        if id(ax) in bound or ax.get_figure(root=False) is not fig or _follower(ax):
             continue
-        # The plot's position as the script set it, kept the first time; remember whether its engine
-        # laid it out before it is moved.
-        own = seen.setdefault(id(ax), (ax, tuple(ax.get_position(original=True).bounds)))[1]
-        _own_in_layout(ax)
-        ax.set_position(_kept(fig, own, frame))
+        # From the position the script gave it, kept the first time.
+        _put_axes(ax, _kept(fig, _axes_base(ax), frame))
 
 
 def _keep_subfigures(fig, seen, frame):
@@ -301,9 +414,63 @@ def _place(ax, rect):
     """Put an Axes at `rect` (fractions of the page), first keeping where the plotting code put it
     so that a later apply, or a layout without this placement, can start from the script's own
     position again."""
+    # An Axes that its locator keeps beside or on another plot stays there (_locators says so).
+    if _follower(ax):
+        return
     # Keep the source geometry: undo can remove the first absolute placement entirely.
     _axes_base(ax)
-    ax.set_position(_on_page(ax, rect, back=True))
+    _put_axes(ax, _on_page(ax, rect, back=True))
+
+
+def _held(fig, targets):
+    """The Axes no target names that a named plot holds, each with that plot: its frame lies inside
+    the plot's frame in the script's figure (the innermost plot, when several hold it). That is what
+    a library draws in the Axes it is given: nilearn's slices and their colorbar."""
+    named = [o for o in targets.values() if isinstance(o, matplotlib.axes.Axes)]
+    bound = {id(ax) for ax in named}
+    tol = 1e-3  # a thousandth of the figure: frames that only just touch the plot's edge
+
+    def home(ax):
+        """Where the script put an Axes: kept before its first move, else where it still is."""
+        own = getattr(ax, "_panelist_base", None)
+        return own or tuple(ax.get_position(original=True).bounds)
+
+    def inside(a, b):
+        """Does rect `a` lie inside rect `b`?"""
+        return all(b[i] - tol <= a[i] and a[i] + a[i + 2] <= b[i] + b[i + 2] + tol for i in (0, 1))
+
+    out = []
+    for ax in fig.axes:
+        # A named plot is placed by the layout, a follower by its locator.
+        if id(ax) in bound or _follower(ax):
+            continue
+        # The named plots of the same figure (or subfigure) around it; the smallest holds it.
+        around = [
+            p
+            for p in named
+            if p.get_figure(root=False) is ax.get_figure(root=False)
+            and not _follower(p)
+            and inside(home(ax), home(p))
+        ]
+        holder = min(around, key=lambda p: home(p)[2] * home(p)[3], default=None)
+        # A twin shares its plot's position already.
+        if holder is not None and not holder._twinned_axes.joined(holder, ax):
+            out.append((ax, holder))
+    return out
+
+
+def _carry(fig, targets):
+    """Move what each named plot holds (_held) with it, and at its scale. A plot that is back where
+    the script put it brings all of that back too."""
+    for ax, plot in _held(fig, targets):
+        # A plot that never moved has moved nothing.
+        if not hasattr(plot, "_panelist_base"):
+            continue
+        # The plot's frame in the script's figure and now; the held Axes keeps its place in it.
+        (x0, y0, w0, h0), (x1, y1, w1, h1) = _axes_base(plot), plot.get_position(True).bounds
+        x, y, w, h = _axes_base(ax)
+        kx, ky = w1 / w0, h1 / h0
+        _put_axes(ax, (x1 + (x - x0) * kx, y1 + (y - y0) * ky, w * kx, h * ky))
 
 
 def _carried_by_axes(leg):
@@ -318,21 +485,9 @@ def _carried_by_axes(leg):
         # Only a legend drawn by an Axes can be carried by one; a figure legend never is.
         if isinstance(owner, matplotlib.axes.Axes):
             before = leg.get_bbox_to_anchor().x0
-            # Both positions of the Axes and its engine setting, to put back after the test.
-            orig, active, in_layout = (
-                owner.get_position(original=True),
-                owner.get_position(original=False),
-                owner.get_in_layout(),
-            )
-            # Nudge the Axes and see whether the anchor followed it, then put the Axes back exactly
-            # as it was (both of its positions, and whether its engine lays it out: set_position
-            # turns that off).
-            owner.set_position(active.translated(0.01, 0), which="active")
             # The anchor moved with the Axes: it is carried.
-            carried = bool(abs(leg.get_bbox_to_anchor().x0 - before) > 1e-9)
-            owner.set_position(orig, which="original")
-            owner.set_position(active, which="active")
-            owner.set_in_layout(in_layout)
+            after = _nudged([owner], lambda: leg.get_bbox_to_anchor().x0)
+            carried = bool(abs(after - before) > 1e-9)
         # Kept on the legend, so the test is never run again.
         leg._panelist_carried = carried
     return leg._panelist_carried
@@ -341,6 +496,9 @@ def _carried_by_axes(leg):
 def _shift(fig, obj, dx, dy, targets=None, offsets=None):
     """Move obj by (dx, dy) figure fraction from its position before the first apply
     (idempotent)."""
+    # An Axes that its locator keeps beside or on another plot moves with that plot.
+    if isinstance(obj, matplotlib.axes.Axes) and _follower(obj):
+        return
     # Whether the page is still the script's own size.
     own = tuple(getattr(fig, "_panelist_own_size", fig.get_size_inches())) == tuple(
         fig.get_size_inches()
@@ -354,7 +512,7 @@ def _shift(fig, obj, dx, dy, targets=None, offsets=None):
             obj.get_figure(root=False) is fig
         ):  # a plot of the page itself keeps its mm (a SubFigure's: its own frame)
             x, y, w, h = _kept(fig, (x, y, w, h))
-        obj.set_position(_on_page(obj, (x + dx, y + dy, w, h), back=True))
+        _put_axes(obj, _on_page(obj, (x + dx, y + dy, w, h), back=True))
     # A figure text: start from its own position (kept on the first move) and add the offset.
     elif isinstance(obj, matplotlib.text.Text):
         # a text in a plot's coordinates goes with its plot and its own move is refused by _check:

@@ -45,6 +45,7 @@ import time
 
 import matplotlib.colors
 import numpy as np
+from matplotlib.axes import Axes
 from matplotlib.transforms import Bbox
 from PIL import Image
 
@@ -69,6 +70,7 @@ PATCH_MAX_SHARE = (
 )
 DEFAULT_WIDTH_PX = 1400  # render width when the canvas has not asked for one
 MIN_WIDTH_PX, MAX_WIDTH_PX = 400, 4000
+UNNAMED = OWNED_GID + "unnamed"  # stands for the Axes no target names, among what a plot carries
 DPI_ROUNDING_PX = (
     1e-3  # Agg sizes its buffer with int(width_in * dpi): aim a hair above the width asked for
 )
@@ -113,9 +115,9 @@ class Renderer:
         self.figure_texts: list[dict] = (
             []
         )  # the figure's texts by kind key (runtime _figure_texts): text, own, box
-        self.dependents = _dependents(
-            targets
-        )  # Axes -> the bound artists it carries (its legends, its texts)
+        # Axes -> what it carries (its legends, texts and the Axes on it); known once the layout was
+        # applied (see render)
+        self.dependents: dict[str, set[str]] = {}
         self.picture = 0  # number of the last render: the picture a canvas in step shows
         self.shown_partial, self.shown_exact = (
             False,
@@ -217,6 +219,9 @@ class Renderer:
         `have`: the picture the caller's canvas shows (None: the last one made); any other than the
         last one means the whole page is drawn and sent.
         """
+        # What each plot carries, asked of the live figure once, after its first layout.
+        if self.width_px == 0:
+            self.dependents = _dependents(self.fig, self.targets)
         # Clamp the width; a new width, or a canvas that missed a render, needs the whole page.
         width_px = int(min(max(width_px, MIN_WIDTH_PX), MAX_WIDTH_PX))
         resized = width_px != self.width_px or not self.in_step(have)
@@ -246,8 +251,9 @@ class Renderer:
         # unnamed artists.
         self._describe(doc, described)
         self._relate(doc)
-        # After a draw that measured every target, the artists no target names too.
-        if kind != "none" and described == set(self.targets):
+        # After a draw that measured every target, or moved some of them, the artists no target names
+        # too.
+        if kind != "none" and (described == set(self.targets) or UNNAMED in (changed or ())):
             self._describe_unbound()
         t2 = time.perf_counter()
         # The report, then the image: none, a patch of what moved, or the page (or the part of it
@@ -615,9 +621,7 @@ class Renderer:
 
         # The allocated rect (what `place` sets) and the drawn frame, which is smaller for a fixed
         # aspect.
-        info["rect_mm"] = to_mm(
-            runtime()._on_page(artist, artist.get_position(original=True).bounds)
-        )
+        info["rect_mm"] = to_mm(runtime()._on_page(artist, runtime()._allocated(artist)))
         info["drawn_mm"] = to_mm(
             runtime()._on_page(artist, artist.get_position(original=False).bounds)
         )
@@ -848,13 +852,13 @@ def _scale_params(axis) -> dict:
     )
 
 
-def _dependents(targets: dict) -> dict[str, set[str]]:
-    """For each bound Axes, the other bound artists drawn by it, which move whenever it moves: its
-    legends and the texts it draws (Axes-level texts). Read from the live artists, never from
-    names."""
+def _dependents(fig, targets: dict) -> dict[str, set[str]]:
+    """For each bound Axes, what else moves whenever it moves: the bound legends and texts it draws,
+    the bound Axes that a locator keeps beside or on it, and UNNAMED when Axes no target names move
+    with it (only a full draw shows those). Read from the live figure, never from names."""
     # Each bound artist's owner: a legend's parent, a text's Axes; when that owner is another bound
     # target, record it.
-    by_artist = {id(a): n for n, a in targets.items()}
+    rt, by_artist = runtime(), {id(a): n for n, a in targets.items()}
     out: dict[str, set[str]] = {}
     for name, artist in targets.items():
         owner = (
@@ -864,6 +868,19 @@ def _dependents(targets: dict) -> dict[str, set[str]]:
         )
         if owner is not None and id(owner) in by_artist and by_artist[id(owner)] != name:
             out.setdefault(by_artist[id(owner)], set()).add(name)
+    # The Axes a locator keeps with another one: nudge each bound plot and see which follow. An
+    # unnamed inset that the plot itself draws needs nothing: it is drawn with the plot.
+    followers = [
+        (ax, rt._located(ax)) for ax, _, follows in rt._own_locators(fig).values() if follows
+    ]
+    for name, plot in targets.items():
+        for ax, rect in followers if isinstance(plot, Axes) else ():
+            other = by_artist.get(id(ax)) or (UNNAMED if ax not in plot.child_axes else None)
+            if ax is not plot and other and rt._moves_with(ax, plot, rect):
+                out.setdefault(name, set()).add(other)
+    # What a library drew inside a plot it was given goes with that plot.
+    for _, plot in rt._held(fig, targets):
+        out.setdefault(by_artist[id(plot)], set()).add(UNNAMED)
     return out
 
 

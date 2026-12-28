@@ -271,7 +271,11 @@ class _Emitter:
         )
         add(f"    _check(fig, targets, {moving_texts!r}, TARGETS, OFFSETS)")
         add("    t = targets")
-        add(f"    _engine(fig, {doc.get('layout_engine', 'none') == 'keep'})")
+        keep = doc.get("layout_engine", "none") == "keep"
+        add(f"    _engine(fig, {keep})")
+        # the Axes a library places by a locator, asked while the page is still the script's
+        placed = tuple(p["target"] for p in doc.get("place", []))
+        add(f"    _locators(fig, {keep}, t, {placed!r}, OFFSETS)")
         # the page: everything the layout does not place keeps its mm from the page's top-left
         # corner, so a page size (trim, one edge moved) only cuts or extends the page and never
         # moves or stretches what the script drew
@@ -335,6 +339,8 @@ class _Emitter:
             if name not in placed:
                 dx, dy = self.offset_of(name)
                 add(f"    _shift(fig, t[{name!r}], {_f(dx / W)}, {_f(-dy / H)}, t, OFFSETS)")
+        # then what those plots hold and no target names
+        add("    _carry(fig, t)")
 
     def scales_and_views(self) -> None:
         """Axis scales, then the views (crops), each from the plotting code's own."""
