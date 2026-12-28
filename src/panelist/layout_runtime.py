@@ -147,29 +147,174 @@ def _lay_out(fig):
         fig.draw_without_rendering()
 
 
+def _engine_state(fig):
+    """What a layout engine changes when it runs, as (how to put it back, value) pairs: where its
+    plots, their colorbars and the subfigures are, the figure's titles, and the subplot margins."""
+    boxes, state = [], []
+    for ax in fig.axes:
+        if ax.get_subplotspec() is not None or hasattr(ax, "_colorbar_info"):
+            boxes += [ax._originalPosition, ax._position]
+    for f in fig.findobj(matplotlib.figure.FigureBase):
+        if f is not fig:
+            boxes.append(f.bbox_relative)
+        for text in (f._suptitle, f._supxlabel, f._supylabel):
+            if text is not None:
+                state.append((text.set_position, text.get_position()))
+                state.append((text.set_verticalalignment, text.get_verticalalignment()))
+                # whether the engine places it (the script gave no position of its own)
+                free = {"_autopos": getattr(text, "_autopos", False)}
+                state.append((vars(text).update, free))
+
+    def put(box):
+        """Set a box to the corners given, by an array of its own: matplotlib changes it in place."""
+        return lambda corners: box.set_points(matplotlib.transforms.Bbox(corners).get_points())
+
+    state += [(put(box), box.get_points().tolist()) for box in boxes]
+    margins = ("left", "bottom", "right", "top", "wspace", "hspace")
+    state.append((vars(fig.subplotpars).update, {m: getattr(fig.subplotpars, m) for m in margins}))
+    return state
+
+
 def _engine(fig, keep):
-    """The script's layout engine, kept once: run and then switched off for a layout that places
-    things itself, and given back, with every plot the layout moved back in that engine's layout,
-    for one that keeps it (set_position takes a plot out of its layout, and the editor applies every
-    layout to the same live figure)."""
-    # Keep the script's engine once, on the first apply: later applies find the engine the layout
-    # set.
+    """The script's layout engine: run once and then off, for a layout that places things itself; on,
+    for one that keeps it, with every plot the layout moved back in its hands. The editor applies
+    every layout to the same live figure, so each starts from the same two states of it: as the
+    script left the figure (`start`, which a kept engine lays out at every draw), and as the engine
+    shows it on the script's own page (`shown`)."""
+    # Both states and the engine are kept once, on the first apply.
     if not hasattr(fig, "_panelist_engine"):
-        fig._panelist_engine = fig.get_layout_engine()
-    # The layout places everything itself: an engine would move the plots again at draw time. It
-    # goes only after it has placed them once, so they start from where the script shows them.
-    if not keep:
+        fig._panelist_engine, start = fig.get_layout_engine(), _engine_state(fig)
         _lay_out(fig)
+        fig._panelist_states = {"start": start, "shown": _engine_state(fig)}
+        # The figure's titles are where the engine shows them, for every move of theirs.
+        titles = [t for t in (fig._suptitle, fig._supxlabel, fig._supylabel) if t is not None]
+        fig._panelist_own_place = {id(t): (t, tuple(t.get_position())) for t in titles}
+        # The figure legends as the script placed them: their anchor box and corner.
+        figures = fig.findobj(matplotlib.figure.FigureBase)
+        fig._panelist_anchors = [
+            (leg, leg._bbox_to_anchor, _corner(leg)) for f in figures for leg in f.legends
+        ]
+    # This apply's moves of what a kept engine places (_past_engine).
+    fig._panelist_waiting = []
+    # An engine reserves room for a legend `outside` the plots only while it has the script's anchor.
+    for leg, anchor, corner in fig._panelist_anchors:
+        leg._bbox_to_anchor = anchor
+        _set_corner(leg, corner)
+    if not keep:
+        # From a layout that kept the engine, or the first one: the engine goes, its work stays.
+        if fig.get_layout_engine() is fig._panelist_engine:
+            _put_back(fig._panelist_states["shown"])
         fig.set_layout_engine("none")
         return
-    # The layout keeps the script's engine: give it back, and let it lay out again every plot it
-    # laid out before the layout moved it.
     if fig.get_layout_engine() is not fig._panelist_engine:
         fig.set_layout_engine(fig._panelist_engine)
-    # Every plot the layout moved gets back the engine's hold on it that it had before the move.
-    for ax in fig.get_axes():
+    # What the layout moved goes back to its own place, and into the engine's hands when it was.
+    for ax in fig.axes:
+        if hasattr(ax, "_panelist_base"):
+            ax.set_position(ax._panelist_base)
         if "_panelist_in_layout" in ax.__dict__:
             ax.set_in_layout(ax._panelist_in_layout)
+    _put_back(fig._panelist_states["start"])
+
+
+def _put_back(state):
+    """Set everything of an _engine_state again."""
+    for put, value in state:
+        put(value)
+
+
+def _corner(leg):
+    """Where a legend sits in its anchor box, and the side of the figure it is `outside` of the plots
+    on (None: over them)."""
+    return leg._loc, getattr(leg, "_outside_loc", None)
+
+
+def _set_corner(leg, corner):
+    """Put a legend at a _corner. matplotlib's own set_loc forgets the side for a corner's number."""
+    leg.set_loc(corner[0])
+    leg._outside_loc = corner[1]
+
+
+def _by_engine(fig, ax):
+    """Does a layout engine that the layout keeps place this Axes at every draw? A subplot, unless the
+    script took it out of the engine's layout (tight layout places it all the same); and with
+    constrained layout a colorbar beside such a subplot. A legend: does constrained layout reserve
+    room for it, `outside` the plots?"""
+    engine = fig.get_layout_engine()
+    constrained = isinstance(engine, matplotlib.layout_engine.ConstrainedLayoutEngine)
+    if isinstance(ax, matplotlib.legend.Legend):
+        return constrained and bool(_corner(ax)[1]) and ax._bbox_to_anchor is None
+    if isinstance(engine, matplotlib.layout_engine.TightLayoutEngine):
+        return ax.get_subplotspec() is not None
+    if not constrained:
+        return False
+    beside = getattr(ax, "_colorbar_info", {}).get("parents")
+    if beside:
+        return _by_engine(fig, beside[0])
+    return ax.get_subplotspec() is not None and ax.__dict__.get(
+        "_panelist_in_layout", ax.get_in_layout()
+    )
+
+
+def _settle_3d(fig):
+    """A 3D plot tells a layout engine how much room it needs by where its last draw put its labels,
+    whichever draw that was. One draw as the figure is now, without the engine, makes the engine find
+    the same on every apply."""
+    if any(hasattr(ax, "zaxis") for ax in fig.axes):
+        engine = fig.get_layout_engine()
+        fig.set_layout_engine("none")
+        fig.draw_without_rendering()
+        fig.set_layout_engine(engine)
+
+
+def _past_engine(fig, targets):
+    """The moves of the plots that a kept engine places (_place and _shift leave them to this), last
+    of all that changes the room a plot needs: the engine lays the page out as the layout made it,
+    and each plot is moved from where it is then, out of the engine's hands. Its twin goes with it;
+    its colorbar stays where the engine had it. What the engine would put back at the next draw is
+    not moved, with a warning: every subplot of a tight layout, and a colorbar beside its plot."""
+    tight = isinstance(fig.get_layout_engine(), matplotlib.layout_engine.TightLayoutEngine)
+    waiting = {id(ax): (ax, rect, offset) for ax, rect, offset in fig._panelist_waiting}
+    first = lambda ax: getattr(ax, "_colorbar_info", {}).get("parents", [None])[0]  # noqa: E731
+    fixed = [
+        i for i, (ax, *_) in waiting.items() if tight or first(ax) and id(first(ax)) not in waiting
+    ]
+    for name in [n for n, o in targets.items() if id(o) in fixed]:
+        warnings.warn(
+            f"layout {name!r}: not applied, because the script's {'tight' if tight else 'constrained'} "
+            "layout places this plot at every draw; leave out layout_engine 'keep' to place it"
+        )
+    legends = [m for m in waiting.values() if isinstance(m[0], matplotlib.legend.Legend)]
+    moves = {
+        i: m
+        for i, m in waiting.items()
+        if i not in fixed and not isinstance(m[0], matplotlib.legend.Legend)
+    }
+    _settle_3d(fig)
+    if not moves and not legends:
+        return
+    # Where the engine has everything on this page; then the figure as it was, for the real draw.
+    fig.draw_without_rendering()
+    shown = {id(ax): tuple(ax.get_position(original=True).bounds) for ax in fig.axes}
+    _put_back(fig._panelist_states["start"])
+    # A legend's corner becomes a point of its figure: it moves and the engine still reserves its room.
+    for leg, _, (dx, dy) in legends:
+        at, box = leg.get_window_extent(), leg.get_bbox_to_anchor()
+        x, y = at.x0 + dx * fig.bbox.width, at.y0 + dy * fig.bbox.height
+        _set_corner(leg, (((x - box.x0) / box.width, (y - box.y0) / box.height), _corner(leg)[1]))
+    for ax, rect, (dx, dy) in moves.values():
+        x, y, w, h = _on_page(ax, shown[id(ax)])
+        # Out of the engine's hands, with its twins: the engine would move all of them.
+        for twin in ax._twinned_axes.get_siblings(ax):
+            _own_in_layout(twin)
+            twin.set_in_layout(False)
+        ax.set_position(_on_page(ax, rect or (x + dx, y + dy, w, h), back=True))
+    # The engine passes over the colorbar of a plot it does not place.
+    for ax in fig.axes:
+        if id(first(ax)) in moves and id(ax) not in moves:
+            ax.set_position(shown[id(ax)])
+    _carry(fig, targets, {i: shown[i] for i in moves})
+    _settle_3d(fig)
 
 
 def _own_in_layout(ax):
@@ -387,9 +532,9 @@ def _keep_unbound_texts(fig, bound, seen, frame):
 def _keep_unbound_legends(fig, bound, seen, frame):
     """Put the figure legends no target names, except those anchored to a plot (they move with it),
     with their anchor box at the mm where the script put it."""
-    # Only unnamed legends that no plot carries.
+    # Only unnamed legends that no plot carries and no kept engine keeps room for.
     for leg in fig.legends:
-        if id(leg) in bound or _carried_by_axes(leg):
+        if id(leg) in bound or _carried_by_axes(leg) or _by_engine(fig, leg):
             continue
         # The legend's anchor box in figure fractions, kept the first time.
         if id(leg) not in seen:
@@ -445,6 +590,10 @@ def _place(ax, rect):
     position again."""
     # An Axes that its locator keeps beside or on another plot stays there (_locators says so).
     if _follower(ax):
+        return
+    fig = ax.get_figure(root=True)
+    if _by_engine(fig, ax):
+        fig._panelist_waiting.append((ax, rect, (0.0, 0.0)))
         return
     # Keep the source geometry: undo can remove the first absolute placement entirely.
     _axes_base(ax)
@@ -597,15 +746,17 @@ def _named(fig):
     return named
 
 
-def _carry(fig, targets):
+def _carry(fig, targets, shown={}):
     """Move what each named plot holds (_held) with it, and at its scale. A plot that is back where
-    the script put it brings all of that back too."""
+    the script put it brings all of that back too. `shown`: where a kept layout engine had the plots
+    that were moved from there (_past_engine), by id."""
     for ax, plot in _held(fig, targets):
         # A plot that never moved has moved nothing.
-        if not hasattr(plot, "_panelist_base"):
+        if not hasattr(plot, "_panelist_base") and id(plot) not in shown:
             continue
-        # The plot's frame in the script's figure and now; the held Axes keeps its place in it.
-        (x0, y0, w0, h0), (x1, y1, w1, h1) = _axes_base(plot), plot.get_position(True).bounds
+        # The plot's frame before its move and now; the held Axes keeps its place in it.
+        x0, y0, w0, h0 = shown[id(plot)] if id(plot) in shown else _axes_base(plot)
+        x1, y1, w1, h1 = plot.get_position(original=True).bounds
         x, y, w, h = _axes_base(ax)
         kx, ky = w1 / w0, h1 / h0
         _put_axes(ax, (x1 + (x - x0) * kx, y1 + (y - y0) * ky, w * kx, h * ky))
@@ -636,13 +787,19 @@ def _shift(fig, obj, dx, dy, targets=None, offsets=None):
     (idempotent)."""
     if _goes_along(fig, obj, targets or {}, offsets or {}):
         return
+    # What a kept layout engine places or keeps room for: its own move is made after that engine
+    # (_past_engine).
+    placed = (matplotlib.axes.Axes, matplotlib.legend.Legend)
+    if isinstance(obj, placed) and _by_engine(fig, obj):
+        fig._panelist_waiting += [(obj, None, (dx, dy))] if dx or dy else []
+        return
     # Whether the page is still the script's own size.
     own = tuple(getattr(fig, "_panelist_own_size", fig.get_size_inches())) == tuple(
         fig.get_size_inches()
     )
     if dx == 0 and dy == 0 and not hasattr(obj, "_panelist_base") and own:
         return  # never moved, page unchanged: nothing to restore, nothing to check
-    # An Axes: start from its own position on the page and add the offset.
+    # Each kind from its own position, kept on its first move.
     if isinstance(obj, matplotlib.axes.Axes):
         x, y, w, h = _on_page(obj, _axes_base(obj))
         if (
@@ -650,52 +807,60 @@ def _shift(fig, obj, dx, dy, targets=None, offsets=None):
         ):  # a plot of the page itself keeps its mm (a SubFigure's: its own frame)
             x, y, w, h = _kept(fig, (x, y, w, h))
         _put_axes(obj, _on_page(obj, (x + dx, y + dy, w, h), back=True))
-    # A figure text: start from its own position (kept on the first move) and add the offset.
     elif isinstance(obj, matplotlib.text.Text):
-        # a text in a plot's coordinates goes with its plot and its own move is refused by _check:
-        # nothing is kept (a kept base would make the next apply refuse it)
-        if obj.get_transform() is not fig.transFigure:
-            return
-        # The text's own position, kept on its first move.
-        if not hasattr(obj, "_panelist_base"):
-            obj._panelist_base = tuple(obj.get_position())
-        # Where that point sits on the page now, plus the offset.
-        x, y = _kept(fig, (*obj._panelist_base, 0.0, 0.0))[:2]
-        obj.set_position((x + dx, y + dy))
+        _shift_text(fig, obj, dx, dy)
     elif isinstance(obj, matplotlib.legend.Legend) and _carried_by_axes(obj):
-        # carried by its Axes: it already follows that Axes, so apply only its own offset relative
-        # to it. The anchor keeps its own transform (and any point offset in it); the offset is
-        # converted through it.
-        owner = obj.parent
-        # The anchor as the script set it (box and transform), kept once; without one a legend
-        # anchors to its Axes' whole frame.
-        if not hasattr(obj, "_panelist_base"):
-            a = obj._bbox_to_anchor
-            obj._panelist_base = (
-                (tuple(a._bbox.bounds), a._transform)
-                if a is not None
-                else ((0.0, 0.0, 1.0, 1.0), owner.transAxes)
-            )
-        # Its Axes already moved by that Axes' offset; the legend moves only by the difference,
-        # converted from figure fractions to the anchor's own coordinates through pixels.
-        ox, oy = next((offsets[n] for n, o in (targets or {}).items() if o is owner), (0.0, 0.0))
-        # Move the anchor's corner by the remaining offset in pixels, and convert it back to the
-        # anchor's own coordinates.
-        (x, y, w, h), t = obj._panelist_base
-        px, py = t.transform((x, y))
-        x, y = t.inverted().transform(
-            (px + (dx - ox) * fig.bbox.width, py + (dy - oy) * fig.bbox.height)
+        owner = next(
+            (offsets[n] for n, o in (targets or {}).items() if o is obj.parent), (0.0, 0.0)
         )
-        obj.set_bbox_to_anchor((x, y, w, h), transform=t)
-    # A legend anchored in figure coordinates: start from its own anchor box (kept once), keep its
-    # mm, add the offset.
+        _shift_carried_legend(fig, obj, dx - owner[0], dy - owner[1])
+    # A legend anchored in figure coordinates: its own anchor box at its mm on the page now, plus the
+    # offset.
     elif isinstance(obj, matplotlib.legend.Legend):
         if not hasattr(obj, "_panelist_base"):
             bb = obj.get_bbox_to_anchor().transformed(fig.transFigure.inverted())
             obj._panelist_base = tuple(bb.bounds)
-        # Its own box at its mm on the page now, plus the offset.
         x, y, w, h = _kept(fig, obj._panelist_base)
         obj.set_bbox_to_anchor((x + dx, y + dy, w, h), transform=fig.transFigure)
+
+
+def _shift_text(fig, obj, dx, dy):
+    """Move a figure text by (dx, dy) figure fraction from its own position."""
+    # a text in a plot's coordinates goes with its plot and its own move is refused by _check:
+    # nothing is kept (a kept base would make the next apply refuse it)
+    if obj.get_transform() is not fig.transFigure:
+        return
+    # The text's own position, kept on its first move.
+    if not hasattr(obj, "_panelist_base"):
+        seen = fig.__dict__.get("_panelist_own_place", {})
+        obj._panelist_base = seen.get(id(obj), (obj, tuple(obj.get_position())))[1]
+    # A title that the layout moves is no longer placed by a layout engine that it keeps.
+    if hasattr(obj, "_autopos") and (dx or dy):
+        obj._autopos = False
+    # Where that point sits on the page now, plus the offset.
+    x, y = _kept(fig, (*obj._panelist_base, 0.0, 0.0))[:2]
+    obj.set_position((x + dx, y + dy))
+
+
+def _shift_carried_legend(fig, obj, dx, dy):
+    """Move a legend that its Axes carries by (dx, dy) figure fraction from where it is on that Axes:
+    it follows the Axes already, so this is its own offset less the Axes'. The anchor keeps its own
+    transform (and any point offset in it); the offset is converted through it."""
+    # The anchor as the script set it (box and transform), kept once; without one a legend
+    # anchors to its Axes' whole frame.
+    if not hasattr(obj, "_panelist_base"):
+        a = obj._bbox_to_anchor
+        obj._panelist_base = (
+            (tuple(a._bbox.bounds), a._transform)
+            if a is not None
+            else ((0.0, 0.0, 1.0, 1.0), obj.parent.transAxes)
+        )
+    # Move the anchor's corner by the offset in pixels, and convert it back to the anchor's own
+    # coordinates.
+    (x, y, w, h), t = obj._panelist_base
+    px, py = t.transform((x, y))
+    x, y = t.inverted().transform((px + dx * fig.bbox.width, py + dy * fig.bbox.height))
+    obj.set_bbox_to_anchor((x, y, w, h), transform=t)
 
 
 def _remember(text, tick_label=False):
@@ -929,7 +1094,7 @@ def _legend_own(fig, leg):
             getattr(leg, "_ncols", 1),
             leg.get_frame_on(),
             leg.get_title().get_text(),
-            getattr(leg, "_loc", None),
+            _corner(leg),
         ),
     )
 
@@ -1005,15 +1170,13 @@ def _restore_legends(fig, columned=()):
     keep = {id(leg) for leg in columned}
     for own in list(fig.__dict__.get("_panelist_legends", {}).values()):
         # Frame, title and corner always come back; the layout sets its own after.
-        leg, ncols, frame, title, loc = own
+        leg, ncols, frame, title, corner = own
         # Columns only for legends the layout does not lay out again right after.
         if id(leg) not in keep:
             _legend_ncols(leg, ncols)
         leg.set_frame_on(frame)
         leg.set_title(title)
-        # A corner, when the script's legend had one.
-        if loc is not None:
-            leg.set_loc(loc)
+        _set_corner(leg, corner)
 
 
 def _owned_zorder(fig, key, z):

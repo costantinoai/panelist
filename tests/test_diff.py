@@ -135,3 +135,10 @@ def test_redraw_is_none_for_the_same_module_partial_inside_the_selection_and_ful
     assert (
         redraw(False, {"a"}, sel, letter, frozenset()) == "full"
     )  # the selection carries something else now
+
+
+def test_a_move_beside_a_kept_layout_engine_needs_a_full_draw():
+    # the engine lays the other plots out anew around the moved one
+    d = {**make_doc(), "layout_engine": "keep"}
+    new = apply_edit(d, {"op": "place_axes", "target": "right", "rect_mm": [100, 10, 60, 60]})
+    assert changed_targets(d, new) is None

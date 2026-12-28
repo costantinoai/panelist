@@ -158,3 +158,21 @@ def test_text_styles_reach_a_3d_plot():
     load_module(compile_document(doc)).apply_layout(fig, {"g": t["g"]})
     fig.canvas.draw()
     assert {lab.get_fontsize() for lab in t["g"].zaxis.get_ticklabels()} == {5}
+
+
+def test_a_kept_layout_engine_draws_the_script_s_own_picture():
+    """testbed.keep moves one letter on a page 0.02 mm larger than the script's: its engine still
+    puts every plot, the subfigure's too, where it puts them for the script alone."""
+
+    def drawn(fig, t):
+        """Every plot's place in its figure or subfigure, in mm of the page."""
+        fig.canvas.draw()
+        w, h = fig.get_size_inches() * 25.4
+        plots = {n: a for n, a in t.items() if hasattr(a, "get_subplotspec")}
+        return {n: np.multiply(a.get_position().bounds, [w, h, w, h]) for n, a in plots.items()}
+
+    script = drawn(*_build())
+    fig, t = _build()
+    _module("testbed.keep").apply_layout(fig, t)
+    for name, place in drawn(fig, t).items():
+        assert np.allclose(place, script[name], atol=0.05), name

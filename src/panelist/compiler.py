@@ -256,6 +256,7 @@ class _Emitter:
         self.ticks()
         self.styles()
         self.hidden()
+        self.past_engine()
         self.owned_texts()
         self.owned_shapes()
         self.add("    return fig")
@@ -485,6 +486,12 @@ class _Emitter:
         figure."""
         for name in self.doc.get("hidden", []):
             self.add(f"    _hide(fig, t[{name!r}])")
+
+    def past_engine(self) -> None:
+        """The moves of plots that the script's layout engine places, when the layout keeps it: after
+        everything that changes the room the plots need, before what is drawn at their places."""
+        if self.doc.get("layout_engine", "none") == "keep":
+            self.add("    _past_engine(fig, t)")
 
     def owned_texts(self) -> None:
         """The texts the layout owns (panel letters, labels, text boxes): all removed, then drawn

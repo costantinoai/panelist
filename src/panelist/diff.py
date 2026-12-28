@@ -96,6 +96,10 @@ def changed_targets(
     """
     if any(old.get(k) != new.get(k) for k in WIDE_KEYS):
         return None
+    # The script's layout engine, when the layout keeps it, lays the other plots out anew around a
+    # moved one.
+    if new.get("layout_engine") == "keep":
+        return None
     # A group made, removed or with other members changes what moves with what: a full draw.
     og, ng = old.get("groups", {}), new.get("groups", {})
     if og.keys() != ng.keys() or any(og[g]["members"] != ng[g]["members"] for g in og):
