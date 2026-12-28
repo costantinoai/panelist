@@ -8,6 +8,7 @@ from __future__ import annotations
 import matplotlib.image
 import matplotlib.text
 
+from .apply import runtime
 from .units import MM_PER_INCH, rect_fraction_to_mm
 
 
@@ -18,6 +19,9 @@ def _rect_mm(fig, bounds) -> tuple:
 
 def inventory(fig) -> dict:
     """Return {'page_mm', 'axes', 'texts', 'legends'} describing fig, in creation order."""
+    # A layout engine of the script places the plots only when it runs: the positions listed are the
+    # ones a layout starts from.
+    runtime()._lay_out(fig)
     W, H = (round(float(v * MM_PER_INCH), 2) for v in fig.get_size_inches())
     # Each Axes with its original position (the one set, before a fixed aspect shrinks the drawn
     # box) and a summary of what it draws, to recognise it when choosing names.

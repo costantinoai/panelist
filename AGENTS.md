@@ -264,7 +264,7 @@ In VS Code the backend's stderr is not shown while it runs: when the backend sto
 | `page` | yes | `{"width_mm", "height_mm"}`, each 1 to 5000 mm; the figure is resized to exactly this |
 | `targets` | yes | `{name: {"type": "Axes" \| "Text" \| "Legend", "role"?}}`: the objects the script passes in `targets=`. Names use letters, digits, `_`, `-`, `.` |
 | `source` | no | `{"adapter": "path/to/adapter.py"}`, relative to the layout file; used by the editor only |
-| `layout_engine` | no | `"none"` (default: tight or constrained layout is switched off so placements stay put) or `"keep"` (the script's engine, kept once by `_engine`, is given back with every plot the layout moved back in its layout) |
+| `layout_engine` | no | `"none"` (default: tight or constrained layout lays the figure out once, as its first draw would (`_lay_out`), and is then switched off so placements stay put) or `"keep"` (the script's engine, kept once by `_engine`, is given back with every plot the layout moved back in its layout) |
 | `place` | no | `[{"target", "rect_mm": [x, y, w, h]}]`: absolute position of an Axes |
 | `offsets` | no | `{target: [dx, dy]}` mm: a target's own move, added to its groups' translations |
 | `groups` | no | `{name: {"members": [targets or groups], "translate_mm"?: [dx, dy], "plots"?: false}}`: members move together; `plots: false` marks a panel whose plot level is switched off; see the rules below |
