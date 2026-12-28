@@ -100,6 +100,40 @@ def test_a_figure_s_layouts_live_in_its_panelist_layouts_folder_and_compile_besi
     assert cli(["new", str(script)]) == 1  # never overwrites
 
 
+@pytest.mark.parametrize("dpi", [100, 254, 300])
+@pytest.mark.parametrize(
+    "size, page",
+    [
+        ("(6.4, 4.8)", (162.56, 121.92)),  # matplotlib's default: 640 x 480 px at 100 dpi
+        ("(90 / 25.4, 60.5 / 25.4)", (90.0, 60.5)),  # a script that thinks in millimetres
+        ("(20 / 3, 4 / 3)", None),  # no short number of inches or millimetres
+        ("(6.4, 6.4 / 1.618)", None),
+        ("(2.3, 4.35)", (58.42, 110.49)),  # int(2.3 * 100) is 229: matplotlib's own truncation
+    ],
+)
+def test_a_new_layout_keeps_the_scripts_size_to_the_pixel(tmp_path, size, page, dpi):
+    from panelist.adapters import load_adapter
+    from panelist.apply import apply_document
+    from panelist.layouts import starter
+
+    script = tmp_path / "fig.py"
+    script.write_text(
+        "import matplotlib\nmatplotlib.use('Agg')\nimport matplotlib.pyplot as plt\n"
+        f"def build():\n    fig, ax = plt.subplots(figsize={size}, dpi={dpi})\n    return fig, {{'a': ax}}\n"
+    )
+    # The page in the layout: the size in mm, written short where a short number is exact.
+    doc = json.loads(json.dumps(starter(script)))
+    if page is not None:
+        assert (doc["page"]["width_mm"], doc["page"]["height_mm"]) == page
+    # Applied, the figure has the pixels it had.
+    fig, targets = load_adapter(script).build()
+    pixels = fig.canvas.get_width_height()
+    apply_document(doc, fig, targets)
+    assert fig.canvas.get_width_height() == pixels
+    if size == "(6.4, 4.8)" and dpi == 100:
+        assert pixels == (640, 480)
+
+
 def test_edit_on_a_script_opens_the_layout_that_draws_it(tmp_path):
     from panelist.layouts import default_layout, layout_of
 

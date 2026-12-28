@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import __version__
 from .document import effective_look, follow_translation, look_chain, total_offset, validate
-from .units import MM_PER_INCH, PT_PER_MM, rect_mm_to_fraction
+from .units import PT_PER_MM, mm_to_inches, rect_mm_to_fraction
 
 
 def document_sha256(doc: dict) -> str:
@@ -275,7 +275,7 @@ class _Emitter:
         # the page: everything the layout does not place keeps its mm from the page's top-left
         # corner, so a page size (trim, one edge moved) only cuts or extends the page and never
         # moves or stretches what the script drew
-        add(f"    _page(fig, {_f(W / MM_PER_INCH)}, {_f(H / MM_PER_INCH)}, t, FRAME)")
+        add(f"    _page(fig, {mm_to_inches(W)!r}, {mm_to_inches(H)!r}, t, FRAME)")
 
     def content(self) -> None:
         """Hidden targets shown again, then the text the layout writes over the script's."""

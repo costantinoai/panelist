@@ -4,8 +4,8 @@
   "adapter": "../testbed_figure.py"
  },
  "page": {
-  "width_mm": 182.9,
-  "height_mm": 259.1
+  "width_mm": 182.88,
+  "height_mm": 259.08
  },
  "targets": {
   "a.legend": {

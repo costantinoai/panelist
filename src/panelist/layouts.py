@@ -73,7 +73,7 @@ def starter(script: Path) -> dict:
 
     # Build the figure through the script, as `panelist edit` would.
     from .adapters import load_adapter
-    from .units import MM_PER_INCH
+    from .units import inches_to_mm
 
     script = Path(script).resolve()
     fig, targets = load_adapter(script).build()
@@ -96,9 +96,9 @@ def starter(script: Path) -> dict:
                 f"target {name!r} is a {type(artist).__name__}: only Axes, Text and Legend can be bound"
             )
         kinds.append((name, kind))
-    # The page is the figure's own size, and the adapter is named relative to where the layout will
-    # be written.
-    w, h = (round(v * MM_PER_INCH, 1) for v in fig.get_size_inches())
+    # The page is the figure's own size, to the pixel, and the adapter is named relative to where the
+    # layout will be written.
+    w, h = (inches_to_mm(v) for v in fig.get_size_inches())
     rel = os.path.relpath(script, default_layout(script).parent)
     return {
         "panelist": 1,
