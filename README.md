@@ -334,7 +334,7 @@ The layout format, every command and how to extend panelist are documented in [A
 ## Status
 
 > [!NOTE]
-> panelist is an early version (0.1). The layout format is versioned (`"panelist": 1`) and may still change before 1.0.
+> panelist is an early version (0.2). The layout format is versioned (`"panelist": 1`) and may still change before 1.0.
 
 ## Citing and license
 
