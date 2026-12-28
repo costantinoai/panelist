@@ -6,6 +6,7 @@ import {
   edgePlan,
   gridsEdit,
   offPage,
+  SAME_SCALE,
   pagePlan,
   pagePreviewRects,
   reflowPlan,
@@ -14,7 +15,7 @@ import {
   type PagePlan,
   type ReflowPlan,
 } from "./gridtool";
-import { deep, depthOf, type Depth } from "./preflight";
+import { deep, depthOf, offPageText, type Depth } from "./preflight";
 import type { Edit } from "./protocol";
 import { invalidate, state, type Model } from "./state";
 import { explainPopover, toast } from "./ui";
@@ -56,7 +57,7 @@ export function pageTo(ctx: PageCtx, w: number, h: number, journal?: Journal): v
   // the rearranged plan is previewed when there is one, else the kept one
   previewPlan(m, reflow ?? kept);
   /** Send the chosen plan as one edit (see `sendPlan`). */
-  const send = (plan: PagePlan, scale: number) => sendPlan(ctx, m, w, plan, scale);
+  const send: PageTalk["send"] = (plan, scale, own) => sendPlan(ctx, m, w, plan, scale, own);
   // the explanation shown in the popover, and the choices offered
   // the first line: the old page and the new width (and the journal's name)
   const lines = [
@@ -124,22 +125,32 @@ function previewPlan(m: Model, plan: PagePlan): void {
 }
 
 /** Send the chosen plan as one edit: the page size, the pinned plots and moved panels, the frame moved in
- *  proportion, and the plots scaled when the plan scales them (then measured fitting passes follow). */
-function sendPlan(ctx: PageCtx, m: Model, w: number, plan: PagePlan, scale: number): void {
+ *  proportion, and the plots scaled when the plan scales them, or a panel in `own` by its own scale (then measured
+ *  fitting passes follow). */
+function sendPlan(
+  ctx: PageCtx,
+  m: Model,
+  w: number,
+  plan: PagePlan,
+  scale: number,
+  own: Record<string, number> = {},
+): void {
   clearPreview();
   // what no target names (an unnamed suptitle, colorbars) keeps its place on the page in proportion, as panels do
   const frame: Edit = { op: "move_frame", kx: w / m.page.w, ky: plan.page.h / m.page.h };
   // the page, pins, moves and frame, and the plots scaled when the plan scales them
+  const scaled = edits(scalePlotsEdit(m, scale, own, plan.freeTo));
   const extra: Edit[] = [
     { op: "set_page", width_mm: w, height_mm: plan.page.h },
     ...plan.pins,
     ...plan.moves,
     frame,
-    ...(Math.abs(scale - 1) > 0.005 ? edits(scalePlotsEdit(m, scale)) : []),
+    ...scaled,
   ];
-  // one edit for the grids and all of the above; the scaled plots get up to two measured refits
+  // one edit for the grids and all of the above; when every plot is scaled, up to two measured refits fit the panels
+  // to their cells (a panel scaled on its own lies outside the grid)
   const e = gridsEdit(m, m.grids, plan.grids, extra);
-  ctx.refit(Math.abs(scale - 1) > 0.005 ? 2 : 0);
+  ctx.refit(Math.abs(scale - 1) > SAME_SCALE ? 2 : 0);
   if (e) ctx.commit(e);
 }
 
@@ -154,7 +165,7 @@ interface PageTalk {
   reflow: ReflowPlan | null;
   lines: string[];
   choices: Array<{ label: string; run: () => void }>;
-  send: (plan: PagePlan, scale: number) => void;
+  send: (plan: PagePlan, scale: number, own?: Record<string, number>) => void;
 }
 
 /** A scale as a whole percentage. */
@@ -216,26 +227,27 @@ function explainReflow(
     H = reflow.page.h,
     s = reflow.scale,
     shape = `${cols} column${cols > 1 ? "s" : ""} × ${rows} row${rows > 1 ? "s" : ""}`;
-  const same = Math.abs(s - 1) <= 0.005;
+  const same = Math.abs(s - 1) <= SAME_SCALE;
   // a usable scale: offer the rearranged grid, and keeping the grid with scaled plots
   if (s > 0.05) {
     lines.push(
       `Rearranged into ${shape}${same ? ", every plot keeps its size" : `: even one column is too wide, so plots are scaled to ${pct(s)} %`}; the page becomes ${mmText(w)} × ${mmText(H)} mm.${deep(depth, H)}`,
     );
-    // what no choice brings in: a panel outside the grid that is wider than the page
-    const off = offPage(m, reflow, s);
-    if (off.length)
-      lines.push(
-        `${off.map((x) => `${x.name} would still leave the page by ${mmText(x.out)} mm`).join(", ")}: ${off.length > 1 ? "they lie" : "it lies"} outside the grid, so rearranging does not fit ${off.length > 1 ? "them" : "it"}. Make ${off.length > 1 ? "them" : "it"} smaller, or choose a wider page.`,
-      );
+    // a panel outside the grid that is wider than the page: said, and scaling only its plots offered when that fits it
+    const off = offPage(m, reflow, s),
+      fits = off.length > 0 && off.every((x) => x.scale > 0.05);
+    if (off.length) lines.push(offPageText(off, fits));
     // keeping the grid is offered only when scaling it fits; its page has the height asked for
     if (keepScale && deep(depth, h)) lines.push(`Keeping the grid, the page is ${mmText(h)} mm tall.${deep(depth, h)}`);
     if (keepScale)
       choices.push({ label: `Keep the grid, plots ${pct(kept.scale)} %`, run: () => send(kept, kept.scale) });
-    choices.push({
-      label: `Rearrange (${cols} × ${rows})${same ? "" : `, plots ${pct(s)} %`}`,
-      run: () => send(reflow, s),
-    });
+    const rearrange = `Rearrange (${cols} × ${rows})${same ? "" : `, plots ${pct(s)} %`}`;
+    if (fits)
+      choices.push({
+        label: `${rearrange}, ${off.map((x) => `${x.name} ${pct(x.scale)} %`).join(", ")}`,
+        run: () => send(reflow, s, Object.fromEntries(off.map((x) => [x.name, x.scale]))),
+      });
+    choices.push({ label: rearrange, run: () => send(reflow, s) });
   } else lines.push("Even rearranged and scaled, they would not fit: choose a wider page.");
 }
 

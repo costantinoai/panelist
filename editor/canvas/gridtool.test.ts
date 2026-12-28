@@ -1076,7 +1076,27 @@ test("rearranging keeps as many columns as fit the width, even when a panel outs
   assert.deepEqual(r.grids.main.rect_mm!.slice(2), [103, 63]);
   // it starts at the left margin, and is named: 1 + 150 mm on a page of 105
   assert.equal(pagePreviewRects(mm, r, 1).get(wide)!.x, 1);
-  assert.deepEqual(offPage(mm, r, 1), [{ name: "wide", out: 46 }]);
+  const [off] = offPage(mm, r, 1);
+  assert.deepEqual([off.name, off.out], ["wide", 46]);
+  // scaled on its own it ends inside the right margin, at the largest whole percentage that does
+  const at = (f: number) => 1 + 150 * f;
+  assert.ok(at(off.scale) <= 104 && at(off.scale + 0.01) > 104, `scale ${off.scale}`);
+  // that touches its plot only, at the place the plan moves the panel to: the grid's panels keep their size
+  const to = r.freeTo.wide,
+    e = scalePlotsEdit(mm, r.scale, { wide: off.scale }, r.freeTo);
+  assert.deepEqual(e, {
+    op: "place_axes",
+    target: wideAx.name,
+    rect_mm: [to.x, to.y, 150 * off.scale, 20 * off.scale].map((v) => Math.round(v * 100) / 100),
+  });
+  // the same when every plot is scaled: a panel outside the grid stays where the plan moved it
+  const all = scalePlotsEdit(mm, 0.5, {}, r.freeTo) as { edits: Array<{ target: string; rect_mm: number[] }> };
+  assert.deepEqual(all.edits.find((x) => x.target === wideAx.name)!.rect_mm.slice(0, 2), [to.x, to.y]);
+  assert.equal(scalePlotsEdit(mm, 1), null); // nothing to scale: no edit
+  // an image is drawn narrower than its frame: its left edge stays where it was, and the frame moves
+  const image = { ...wideAx, drawn: rect(45, 120, 70, 20) },
+    mi = { ...mm, targets: [...m.targets, image] } as unknown as Model;
+  assert.deepEqual((scalePlotsEdit(mi, 1, { wide: 0.5 }) as { rect_mm: number[] }).rect_mm, [25, 120, 75, 10]);
 });
 
 test("rearranging keeps a panel below the grid under it and on the page, whatever height was asked for", () => {
