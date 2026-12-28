@@ -947,10 +947,9 @@ function scaledBox(m: Model, it: Item, s: number): Rect {
   // no plots: nothing scales
   const fr = framesOf(m, it);
   if (!fr.length) return it.box;
-  // the panel's own box shrinks by what its plots lose; o: the plots' frames, the point owned items scale about
+  // the panel's own box shrinks by what its plots lose; their top-left corner stays, for owned items too
   const own = ownBox(m, it),
-    f = union(fr),
-    o = union(axesOf(m, it).map((ax) => ax.frame!));
+    f = union(fr);
   const parts = [rect(own.x, own.y, own.w - f.w * (1 - s), own.h - f.h * (1 - s))];
   // shapes and free texts that follow the panel move toward that point; shapes shrink, texts keep their size
   if (it.kind === "group") {
@@ -961,7 +960,7 @@ function scaledBox(m: Model, it: Item, s: number): Rect {
     )) {
       const b = x.box,
         k = x.owned!.kind === "text" ? 1 : s;
-      parts.push(rect(o.x + (b.x - o.x) * s, o.y + (b.y - o.y) * s, b.w * k, b.h * k));
+      parts.push(rect(f.x + (b.x - f.x) * s, f.y + (b.y - f.y) * s, b.w * k, b.h * k));
     }
   }
   // the box around all of it
@@ -1068,6 +1067,9 @@ function planOn(m: Model, after: Grids, page: Rect, free: (it: Item) => Rect): P
     scale: Math.floor(scale * 100 + 1e-9) / 100,
   };
 }
+
+/** Scales this close to 1 change nothing. */
+export const SAME_SCALE = 0.005;
 
 /** The least room a rearranged grid keeps from the page's edges (print resolution measures text a little larger). */
 const REFLOW_MARGIN_MM = 1;
@@ -1234,23 +1236,37 @@ export function pagePreviewRects(m: Model, plan: PagePlan, s: number): Map<Item,
   return out;
 }
 
-/** The panels outside the grids that a page plan, its plots scaled by `s`, still leaves partly off the page, with the mm
- *  that stick out: what the popover has to name, since no choice it offers brings them in. */
-export function offPage(m: Model, plan: PagePlan, s: number): Array<{ name: string; out: number }> {
-  return [...pagePreviewRects(m, plan, s)]
-    .filter(([it]) => plan.freeTo[it.name])
-    .map(([it, r]) => ({ name: it.name, out: r2(sideOut(plan.page, r)) }))
-    .filter((x) => x.out > ROOM_TOL_MM);
+/** A panel outside the grids that a page plan leaves partly off the page: the mm that stick out, and the scale of its own
+ *  plots (whole percent) at which it fits between its new place and the page's margins; 0 when none does. */
+export interface OffPage {
+  name: string;
+  out: number;
+  scale: number;
 }
 
-/** One top-level item's plots scaled by `f` about its top-left plot corner (label margins and text keep their size). */
-function scaleItemPlots(m: Model, it: Item, f: number): Edit[] {
+/** The panels outside the grids that a page plan, its plots scaled by `s`, still leaves partly off the page. */
+export function offPage(m: Model, plan: PagePlan, s: number): OffPage[] {
+  return [...pagePreviewRects(m, plan, s)]
+    .filter(([it, r]) => plan.freeTo[it.name] && r2(sideOut(plan.page, r)) > ROOM_TOL_MM)
+    .map(([it, r]) => {
+      const room = (from: number, size: number) => size - REFLOW_MARGIN_MM - from,
+        fits = fitScale(m, it, room(r.x, plan.page.w), room(r.y, plan.page.h));
+      return { name: it.name, out: r2(sideOut(plan.page, r)), scale: Math.floor(fits * 100 + 1e-9) / 100 };
+    });
+}
+
+/** One top-level item's plots scaled by `f` about its top-left plot corner (label margins and text keep their size).
+ *  `to`: where the item was moved just before, since a plot is placed at a point of the page. */
+function scaleItemPlots(m: Model, it: Item, f: number, to: { x: number; y: number } = it.box): Edit[] {
   const axes = axesOf(m, it);
   if (!axes.length) return [];
-  const o = union(axes.map((ax) => ax.frame!)); // the allocated frames scale (an image keeps its aspect inside)
+  // the allocated frames scale about the corner of what is drawn in them (an image keeps its aspect inside its frame), so
+  // the panel's own top-left corner stays, as scaledBox predicts
+  const o = union(framesOf(m, it));
   const plots = axes.map((ax) => {
     const r = ax.frame!;
-    return placeEdit(ax, rect(o.x + (r.x - o.x) * f, o.y + (r.y - o.y) * f, r.w * f, r.h * f));
+    const at = rect(o.x + (r.x - o.x) * f, o.y + (r.y - o.y) * f, r.w * f, r.h * f);
+    return placeEdit(ax, offset(at, to.x - it.box.x, to.y - it.box.y));
   });
   const names = it.kind === "group" ? panelNames(m, it) : new Set([it.name]); // shapes on the panel scale with it
   const followers = (m.owned ?? [])
@@ -1281,15 +1297,22 @@ export function refitEdit(m: Model, grids: Grids, slack: number): Edit | null {
   return edits.length === 0 ? null : edits.length === 1 ? edits[0] : { op: "batch", edits };
 }
 
-/** Every plot scaled by `f` about its panel's top-left plot corner: the plots inside a panel keep their arrangement,
- *  label margins and text keep their size (the panels are then re-placed in their cells after the render). */
-export function scalePlotsEdit(m: Model, f: number): Edit | null {
+/** Every plot scaled by `f` (a panel in `own` by its own scale) about its panel's top-left plot corner: the plots inside a
+ *  panel keep their arrangement, label margins and text keep their size (the panels are then re-placed in their cells
+ *  after the render). A panel at its own size is left out. `freeTo`: where the same edit moves the panels outside the
+ *  grids first (PagePlan), so their plots are scaled there. */
+export function scalePlotsEdit(
+  m: Model,
+  f: number,
+  own: Record<string, number> = {},
+  freeTo: Record<string, Rect> = {},
+): Edit | null {
   const edits = [
     ...m.groups.filter((g) => !g.group),
     ...m.targets.filter((t) => !t.group && t.kind === "Axes" && t.frame),
   ]
-    .filter((it) => !it.hidden)
-    .flatMap((it) => scaleItemPlots(m, it, f));
+    .filter((it) => !it.hidden && Math.abs((own[it.name] ?? f) - 1) > SAME_SCALE)
+    .flatMap((it) => scaleItemPlots(m, it, own[it.name] ?? f, freeTo[it.name]));
   return edits.length === 0 ? null : edits.length === 1 ? edits[0] : { op: "batch", edits };
 }
 
