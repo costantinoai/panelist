@@ -17,6 +17,7 @@ import matplotlib.figure
 import matplotlib.layout_engine
 import matplotlib.legend
 import matplotlib.lines
+import matplotlib.offsetbox
 import matplotlib.patches
 import matplotlib.spines
 import matplotlib.text
@@ -784,11 +785,7 @@ def _style_figure(fig, roles, named):
 
 
 def _legend_own(fig, leg):
-    """The plotting code's legend, kept the first time: columns, frame, title text, corner, and the
-    original key, artists and the labels' and title's look (a new layout of the entries gives them
-    that look)."""
-    # Stored by legend, the first time only: columns, frame, title, corner, the keys, the labels'
-    # and title's look, and the legend's internal boxes (to put the script's own box back exactly).
+    """The plotting code's legend, kept the first time: columns, frame, title text and corner."""
     return fig.__dict__.setdefault("_panelist_legends", {}).setdefault(
         id(leg),
         (
@@ -797,21 +794,8 @@ def _legend_own(fig, leg):
             leg.get_frame_on(),
             leg.get_title().get_text(),
             getattr(leg, "_loc", None),
-            list(leg.legend_handles),
-            [_text_look(t) for t in leg.texts],
-            _text_look(leg.get_title()),
-            {k: getattr(leg, k) for k in _LEGEND_PARTS if hasattr(leg, k)},
         ),
     )
-
-
-_LEGEND_PARTS = (
-    "_legend_box",
-    "_legend_handle_box",
-    "_legend_title_box",
-    "texts",
-    "legend_handles",
-)
 
 
 def _key_artists(leg):
@@ -828,68 +812,46 @@ def _key_artists(leg):
     return [a for a in leg.findobj(lambda a: isinstance(a, kinds)) if a is not frame]
 
 
-def _text_look(text):
-    """A text's label and look (colour, font, alpha), as the plotting code drew it."""
-    return text.get_text(), text.get_color(), text.get_fontproperties().copy(), text.get_alpha()
-
-
-def _give_look(text, look):
-    """Give a text the colour, font and alpha recorded by _text_look (the label itself is not
-    changed)."""
-    text.set_color(look[1])
-    text.set_fontproperties(look[2].copy())
-    text.set_alpha(look[3])
-
-
-def _legend_ncols(fig, leg, n, own):
-    """Lay a legend out in n columns from its original keys and labels. Legend.set_ncols only stores
-    the number (the layout is built when the legend is made), so the entries are laid out again with
-    Legend._init_legend_box (without it, the script's columns stay); the new keys, labels and title
-    then take the originals' look, and what is remembered of the discarded ones is forgotten."""
-    # Already in n columns: rebuilding would change nothing.
+def _legend_ncols(leg, n):
+    """Lay a legend out in n columns. Legend.set_ncols only stores the number (the columns are built
+    when the legend is made), so its entries are dealt over new columns here, as matplotlib does it:
+    in order, the first columns one longer when they do not divide evenly. The entries themselves,
+    each key with everything it draws and its label, stay the ones the script made."""
+    # Already in n columns: nothing to deal.
     if getattr(leg, "_ncols", None) == n:
         return
-    # A matplotlib without the private builder: keep the script's columns.
-    if not hasattr(leg, "_init_legend_box"):
+    # The box that holds the columns, each a box of entries, is private: a matplotlib without it
+    # keeps the script's columns.
+    columns = getattr(leg, "_legend_handle_box", None)
+    if columns is None:
         warnings.warn(
             "layout legends: this matplotlib cannot lay a legend out again; its columns are left as drawn"
         )
         return
-    # The keys and labels being replaced are forgotten by the look's memory, so a later restore does
-    # not touch artists that are no longer drawn.
-    handles, texts, title, parts = own[5], own[6], own[7], own[8]
-    gone = {id(a) for a in [*_key_artists(leg), *leg.texts]}
-    look = fig.__dict__.get("_panelist_look", {})
-    for key in [k for k in look if k[0] in gone]:
-        del look[key]
-    if n == own[1] and len(parts) == len(
-        _LEGEND_PARTS
-    ):  # the script's own columns: its own legend box, exactly
-        # Put the script's own box and its parts back, then place the box again.
-        for k, v in parts.items():
-            setattr(leg, k, list(v) if isinstance(v, list) else v)
-        leg.set_ncols(n)
-        # Place the restored box at the legend's corner.
-        leg.set_loc(leg._loc)
-        return
-    # Another column count: lay the original entries out again, place the new box, and give the new
-    # labels and title the look the script gave the originals.
+    entries = [entry for column in columns.get_children() for entry in column.get_children()]
+    size, longer = divmod(len(entries), n)
+    dealt = []
+    for i in range(min(n, len(entries))):
+        # Each new column is packed like the script's first one.
+        like, take = columns.get_children()[0], size + (i < longer)
+        column = matplotlib.offsetbox.VPacker(
+            pad=like.pad, sep=like.sep, align=like.align, children=entries[:take]
+        )
+        column.set_figure(leg.get_figure(root=False))
+        column.axes = leg.axes
+        dealt, entries = [*dealt, column], entries[take:]
+    columns._children = dealt
     leg.set_ncols(n)
-    leg._init_legend_box(list(handles), [t[0] for t in texts])
-    leg.set_loc(leg._loc)  # the new box has no place yet: without this it draws at the bottom left
-    for text, look in zip(leg.texts, texts):
-        _give_look(text, look)
-    _give_look(leg.get_title(), title)
 
 
 def _legend(fig, leg, spec):
     """A legend's columns, frame, title and corner, remembering the plotting code's the first
     time."""
     # Keep the plotting code's legend first, then set only what the layout gives.
-    own = _legend_own(fig, leg)
+    _legend_own(fig, leg)
     # Columns, frame, title and corner, each only when the layout sets it.
     if "ncols" in spec:
-        _legend_ncols(fig, leg, spec["ncols"], own)
+        _legend_ncols(leg, spec["ncols"])
     if "frame" in spec:
         leg.set_frame_on(spec["frame"])
     # A new title, and a corner (a matplotlib location such as 'upper right').
@@ -901,16 +863,16 @@ def _legend(fig, leg, spec):
 
 def _restore_legends(fig, columned=()):
     """The plotting code's legends back; the columns only of the legends the layout does not lay out
-    in columns again right after (`columned`), so an unchanged layout never rebuilds a legend."""
+    in columns again right after (`columned`), so an unchanged layout never deals them anew."""
     # Legends whose columns the layout sets again right after keep their current box; the others get
     # the script's columns.
     keep = {id(leg) for leg in columned}
     for own in list(fig.__dict__.get("_panelist_legends", {}).values()):
         # Frame, title and corner always come back; the layout sets its own after.
-        leg, ncols, frame, title, loc = own[:5]
+        leg, ncols, frame, title, loc = own
         # Columns only for legends the layout does not lay out again right after.
         if id(leg) not in keep:
-            _legend_ncols(fig, leg, ncols, own)
+            _legend_ncols(leg, ncols)
         leg.set_frame_on(frame)
         leg.set_title(title)
         # A corner, when the script's legend had one.

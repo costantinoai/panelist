@@ -305,11 +305,8 @@ class _Emitter:
         """Legends' columns, frame, title and corner, before placement so their new size is what
         gets placed."""
         doc, add = self.doc, self.add
-        add(
-            "    _restore_look(fig)"
-        )  # the original legend keys' colours back before they are laid out again
-        # Every legend gets its script's box back first, except those laid out again in new columns;
-        # then each legend's settings.
+        # Every legend gets its script's columns back first, except those laid out in columns right
+        # after; then each legend's settings.
         columned = [n for n, spec in doc.get("legends", {}).items() if "ncols" in spec]
         add(
             "    _restore_legends(fig"

@@ -3,14 +3,16 @@ removed."""
 
 import subprocess
 import sys
+import warnings
 
 import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 
-from panelist.apply import load_module  # noqa: E402
+from panelist.apply import apply_document, load_module  # noqa: E402
 from panelist.compiler import compile_document  # noqa: E402
 from panelist.document import LayoutDocumentError, validate  # noqa: E402
 from panelist.edits import apply_edit  # noqa: E402
@@ -143,3 +145,56 @@ def test_columns_with_a_palette_give_the_script_colours_back_when_both_go():
     _apply(_doc(), fig, t)
     assert [matplotlib.colors.to_hex(h.get_color()) for h in t["a.legend"].legend_handles] == own
     plt.close(fig)
+
+
+# --- columns: the script's own entries, dealt again -------------------------------------------------------------------
+def many_keys(**legend):
+    """A plot whose legend holds every key made of several artists: error bars, a stem plot, two
+    lines under one label; next to plain lines, bars and a band."""
+    fig, ax = plt.subplots(figsize=(6, 4))
+    x = [0, 1, 2]
+    ax.errorbar(x, x, yerr=0.2, fmt="o-", capsize=3, label="circles")
+    ax.errorbar(x, [2, 1, 0], xerr=0.1, yerr=0.2, fmt="s--", capsize=3, label="squares")
+    ax.stem(x, [3, 3, 3], markerfmt="D", label="stem")
+    ax.bar(x, 0.5, label="bars")
+    ax.fill_between(x, 3, 4, label="band")
+    pair = (ax.plot(x, "r-")[0], ax.plot([0, 2, 0], "b^")[0])
+    handles, labels = ax.get_legend_handles_labels()
+    ax.legend([*handles, pair], [*labels, "pair"], loc="center", **legend)
+    return fig, {"a": ax, "a.legend": ax.get_legend()}
+
+
+def with_columns(ncols=None):
+    """The layout of that figure, its legend in `ncols` columns (None: as the script has it)."""
+    return _doc({"a.legend": {"ncols": ncols}} if ncols else None)
+
+
+def pixels(fig):
+    fig.canvas.draw()
+    return np.asarray(fig.canvas.buffer_rgba()).copy()
+
+
+@pytest.mark.parametrize("ncols", [2, 3, 4, 6, 9])
+@pytest.mark.parametrize(
+    "legend", [{}, {"title": "Keys", "markerfirst": False}, {"mode": "expand"}]
+)
+def test_columns_draw_the_legend_the_script_would_make_with_them(ncols, legend):
+    fig, t = many_keys(**legend)
+    apply_document(with_columns(ncols), fig, t)
+    assert np.array_equal(pixels(fig), pixels(many_keys(ncols=ncols, **legend)[0]))
+    # and without the setting, the script's own legend
+    apply_document(with_columns(), fig, t)
+    assert np.array_equal(pixels(fig), pixels(many_keys(**legend)[0]))
+
+
+def test_columns_and_a_palette_reach_the_same_keys():
+    # the palette recolours the keys that are drawn, also after the columns changed and changed back
+    look = {"figure": {"palette": {"name": "P", "colors": ["#112233", "#664455", "#227788"]}}}
+    fig, t = many_keys()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # more colours than the palette has: they repeat
+        for ncols in (3, 2, None):
+            apply_document({**with_columns(ncols), "look": look}, fig, t)
+            fresh, ft = many_keys(ncols=ncols or 1)
+            apply_document({**with_columns(), "look": look}, fresh, ft)
+            assert np.array_equal(pixels(fig), pixels(fresh))
