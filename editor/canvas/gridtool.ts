@@ -1081,8 +1081,9 @@ export interface ReflowPlan extends PagePlan {
  * go into as many columns as fit the page's width (less 1 mm each side) at their own size, in reading order, rows and
  * columns hugging the panels; only the grid's width decides, so a panel outside the grid never costs a column. When
  * even one column is too wide, the plots are scaled down until it fits (text keeps its size). The grid is centred
- * across the page and keeps its top; the page's height holds it and the grids anchored to it, with the old bottom
- * margin. Null when the grid as it is already fits, or there is nothing to rearrange: one page grid of single cells,
+ * across the page and keeps its top; the page's height holds it, the grids anchored to it (with the old bottom margin)
+ * and the panels below them. A panel outside the grids moves in proportion across the page, but not out of it while it
+ * fits; one wider than the page starts at the left margin and is named in the popover (offPage). Null when the grid as it is already fits, or there is nothing to rearrange: one page grid of single cells,
  * with more than one column, and no grids nested in its cells.
  */
 export function reflowPlan(m: Model, grids: Grids, w: number, h: number): ReflowPlan | null {
@@ -1131,12 +1132,23 @@ export function reflowPlan(m: Model, grids: Grids, w: number, h: number): Reflow
     const after = { ...grids, [name]: arranged },
       now = lowestBottom(after),
       grow = now - was;
-    // how much lower the grid now ends; the page grows by as much, keeping its bottom margin
-    const page = rect(0, 0, w, r2(now + Math.max(REFLOW_MARGIN_MM, h - was))); // the old bottom margin, at least 1 mm
-    const plan = planOn(m, after, page, (it) =>
-      rect(it.box.x * kx, it.box.y >= was - ROOM_TOL_MM ? it.box.y + grow : it.box.y, it.box.w, it.box.h),
-    );
-    // plan the rest on that page: what was below the grid moves down with it
+    /** Where a panel outside the grids goes: what was below the grid moves down with it, and it stays inside the page's
+     *  right margin as long as it fits between the margins. */
+    const free = (it: Item) =>
+      rect(
+        Math.min(it.box.x * kx, Math.max(REFLOW_MARGIN_MM, w - REFLOW_MARGIN_MM - scaledBox(m, it, s).w)),
+        it.box.y >= was - ROOM_TOL_MM ? it.box.y + grow : it.box.y,
+        it.box.w,
+        it.box.h,
+      );
+    // the page ends below the grid by the old bottom margin (at least 1 mm), and below every panel outside it
+    const inCell = cellRects(after),
+      ends = topItems(m)
+        .filter((it) => !inCell.has(it.name))
+        .map((it) => free(it).y + scaledBox(m, it, s).h + REFLOW_MARGIN_MM);
+    const page = rect(0, 0, w, r2(Math.max(now + Math.max(REFLOW_MARGIN_MM, h - was), ...ends)));
+    // plan the rest on that page
+    const plan = planOn(m, after, page, free);
     return { ...plan, scale: s, arrangement: { grid: name, cols: k, rows } };
   }
   return null;
@@ -1220,6 +1232,15 @@ export function pagePreviewRects(m: Model, plan: PagePlan, s: number): Map<Item,
     );
   }
   return out;
+}
+
+/** The panels outside the grids that a page plan, its plots scaled by `s`, still leaves partly off the page, with the mm
+ *  that stick out: what the popover has to name, since no choice it offers brings them in. */
+export function offPage(m: Model, plan: PagePlan, s: number): Array<{ name: string; out: number }> {
+  return [...pagePreviewRects(m, plan, s)]
+    .filter(([it]) => plan.freeTo[it.name])
+    .map(([it, r]) => ({ name: it.name, out: r2(sideOut(plan.page, r)) }))
+    .filter((x) => x.out > ROOM_TOL_MM);
 }
 
 /** One top-level item's plots scaled by `f` about its top-left plot corner (label margins and text keep their size). */

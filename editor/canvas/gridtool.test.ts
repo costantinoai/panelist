@@ -22,6 +22,7 @@ import {
   lettersEdit,
   pagePlan,
   pagePreviewRects,
+  offPage,
   reflowPlan,
   trimPlan,
   placedByEdit,
@@ -1073,4 +1074,29 @@ test("rearranging keeps as many columns as fit the width, even when a panel outs
   assert.deepEqual(r.arrangement, { grid: "main", cols: 2, rows: 2 }); // 2 x 50 + 3 mm fits 103 mm: two columns
   assert.equal(r.scale, 1); // at their own size
   assert.deepEqual(r.grids.main.rect_mm!.slice(2), [103, 63]);
+  // it starts at the left margin, and is named: 1 + 150 mm on a page of 105
+  assert.equal(pagePreviewRects(mm, r, 1).get(wide)!.x, 1);
+  assert.deepEqual(offPage(mm, r, 1), [{ name: "wide", out: 46 }]);
+});
+
+test("rearranging keeps a panel below the grid under it and on the page, whatever height was asked for", () => {
+  const { m, g } = four(80, 45);
+  // 60 mm wide, 5 mm below the grid (which ends at 110), near the page's right edge
+  const [low, lowAx] = panel("low", 115, 115, 60, 30);
+  const mm = {
+    ...m,
+    page: rect(0, 0, 180, 150),
+    groups: [...m.groups, low],
+    targets: [...m.targets, lowAx],
+  } as unknown as Model;
+  for (const h of [100, 150]) {
+    const r = reflowPlan(mm, g, 89, h)!,
+      bottom = r.grids.main.rect_mm![1] + r.grids.main.rect_mm![3];
+    const to = pagePreviewRects(mm, r, r.scale).get(low)!;
+    // in proportion it would start at 56.9 mm and leave the page; it ends at the right margin instead
+    assert.deepEqual(to, rect(28, bottom + 5, 60, 30));
+    // the page holds it, also when the height asked for would not; a taller one keeps its margin below the grid
+    assert.equal(r.page.h, Math.max(bottom + 5 + 30 + 1, bottom + h - 110));
+    assert.deepEqual(offPage(mm, r, r.scale), []);
+  }
 });

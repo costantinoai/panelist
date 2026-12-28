@@ -5,6 +5,7 @@ import {
   cropPagePlan,
   edgePlan,
   gridsEdit,
+  offPage,
   pagePlan,
   pagePreviewRects,
   reflowPlan,
@@ -13,6 +14,7 @@ import {
   type PagePlan,
   type ReflowPlan,
 } from "./gridtool";
+import { deep, depthOf, type Depth } from "./preflight";
 import type { Edit } from "./protocol";
 import { invalidate, state, type Model } from "./state";
 import { explainPopover, toast } from "./ui";
@@ -62,7 +64,17 @@ export function pageTo(ctx: PageCtx, w: number, h: number, journal?: Journal): v
       (journal ? ` (${journal.name}, ${journal.size}).` : "."),
   ];
   const choices: Array<{ label: string; run: () => void }> = [];
-  const talk: PageTalk = { m, w, h, journal, kept, reflow, lines, choices, send };
+  const talk: PageTalk = {
+    m,
+    w,
+    h,
+    depth: depthOf(state.text.presets, state.text.styles?.preset, journal),
+    kept,
+    reflow,
+    lines,
+    choices,
+    send,
+  };
   // everything fits: say what moves and offer Apply; else say what does not fit and what can be done
   if (!kept.problems.length) explainFits(talk);
   else explainMisfit(talk);
@@ -131,13 +143,13 @@ function sendPlan(ctx: PageCtx, m: Model, w: number, plan: PagePlan, scale: numb
   if (e) ctx.commit(e);
 }
 
-/** What the page-size popover explains and offers: the model and the new size, the journal, the kept and the
+/** What the page-size popover explains and offers: the model and the new size, the page depth allowed, the kept and the
  *  rearranged plans, the lines and choices being built, and how a chosen plan is sent. */
 interface PageTalk {
   m: Model;
   w: number;
   h: number;
-  journal: Journal | undefined;
+  depth: Depth | undefined;
   kept: PagePlan;
   reflow: ReflowPlan | null;
   lines: string[];
@@ -148,14 +160,8 @@ interface PageTalk {
 /** A scale as a whole percentage. */
 const pct = (s: number) => Math.round(s * 100);
 
-/** A warning sentence when a page of height `H` is taller than the journal allows, else nothing. */
-const deep = (journal: Journal | undefined, H: number) =>
-  journal?.maxHeight && H > journal.maxHeight + 0.05
-    ? ` That is taller than ${journal.name}'s ${journal.maxHeight} mm page depth.`
-    : "";
-
 /** Everything fits the new page: say which grids keep their place and which panels move, and offer Apply. */
-function explainFits({ m, h, journal, kept, lines, choices, send }: PageTalk): void {
+function explainFits({ m, h, depth, kept, lines, choices, send }: PageTalk): void {
   // the grids on the page, which keep their place in proportion
   const resized = Object.entries(m.grids)
     .filter(([, g]) => g.rect_mm)
@@ -168,14 +174,14 @@ function explainFits({ m, h, journal, kept, lines, choices, send }: PageTalk): v
   if (kept.moves.length)
     lines.push(`${kept.moves.length} panel${kept.moves.length > 1 ? "s" : ""} outside grids move with the page.`);
   // the first line gets the height too
-  lines[0] = lines[0].replace(" mm wide", ` × ${mmText(h)} mm`) + deep(journal, h);
+  lines[0] = lines[0].replace(" mm wide", ` × ${mmText(h)} mm`) + deep(depth, h);
   choices.push({ label: "Apply", run: () => send(kept, 1) });
 }
 
 /** Something does not fit the new page: say what, then offer rearranging, keeping the grid with scaled plots, or
  *  neither. */
 function explainMisfit(t: PageTalk): void {
-  const { m, kept, reflow, lines, choices, send } = t;
+  const { m, h, depth, kept, reflow, lines, choices, send } = t;
   // something does not fit: say what, then offer rearranging, keeping the grid with scaled plots, or neither
   const n = new Set(kept.problems.map((p) => p.key.split(":")[0])).size;
   const grid = reflow ? m.grids[reflow.arrangement.grid] : null;
@@ -187,7 +193,7 @@ function explainMisfit(t: PageTalk): void {
   else if (keepScale) {
     // no rearranging possible, but scaling fits: offer that
     lines.push(
-      `Scaling every plot to ${pct(kept.scale)} % makes them fit: plot areas shrink, text keeps its point size, and panels are centred in their cells again.`,
+      `Scaling every plot to ${pct(kept.scale)} % makes them fit: plot areas shrink, text keeps its point size, and panels are centred in their cells again.${deep(depth, h)}`,
     );
     choices.push({ label: `Scale plots to ${pct(kept.scale)} % and apply`, run: () => send(kept, kept.scale) });
   } else
@@ -201,7 +207,7 @@ function explainMisfit(t: PageTalk): void {
 /** The rearranged grid's offer: its shape, the new page height and the plot scale, with keeping the grid and scaling
  *  its plots offered beside it when that fits; with no usable scale, a wider page is asked for. */
 function explainReflow(
-  { w, journal, kept, lines, choices, send }: PageTalk,
+  { m, w, h, depth, kept, lines, choices, send }: PageTalk,
   reflow: ReflowPlan,
   keepScale: boolean,
 ): void {
@@ -214,9 +220,16 @@ function explainReflow(
   // a usable scale: offer the rearranged grid, and keeping the grid with scaled plots
   if (s > 0.05) {
     lines.push(
-      `Rearranged into ${shape}${same ? ", every plot keeps its size" : `: even one column is too wide, so plots are scaled to ${pct(s)} %`}; the page becomes ${mmText(w)} × ${mmText(H)} mm.${deep(journal, H)}`,
+      `Rearranged into ${shape}${same ? ", every plot keeps its size" : `: even one column is too wide, so plots are scaled to ${pct(s)} %`}; the page becomes ${mmText(w)} × ${mmText(H)} mm.${deep(depth, H)}`,
     );
-    // keeping the grid is offered only when scaling it fits
+    // what no choice brings in: a panel outside the grid that is wider than the page
+    const off = offPage(m, reflow, s);
+    if (off.length)
+      lines.push(
+        `${off.map((x) => `${x.name} would still leave the page by ${mmText(x.out)} mm`).join(", ")}: ${off.length > 1 ? "they lie" : "it lies"} outside the grid, so rearranging does not fit ${off.length > 1 ? "them" : "it"}. Make ${off.length > 1 ? "them" : "it"} smaller, or choose a wider page.`,
+      );
+    // keeping the grid is offered only when scaling it fits; its page has the height asked for
+    if (keepScale && deep(depth, h)) lines.push(`Keeping the grid, the page is ${mmText(h)} mm tall.${deep(depth, h)}`);
     if (keepScale)
       choices.push({ label: `Keep the grid, plots ${pct(kept.scale)} %`, run: () => send(kept, kept.scale) });
     choices.push({
