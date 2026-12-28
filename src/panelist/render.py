@@ -18,9 +18,10 @@ and draws just them on top, in the order a full draw stacks them. Anything else,
 `exact` request, is a full draw.
 
 A partial render sends only the changed region (old and new extent of the selection) as a PNG patch.
-It is marked `exact` when that region overlaps no other artist: animated artists are drawn last, so
-only where they overlap others can the stacking differ from a full draw, and only then does the
-canvas ask for an exact redraw when idle.
+It is marked `exact` when the selection now overlaps no other artist: animated artists are drawn
+last, so only where they overlap others can the stacking differ from a full draw, and only then does the
+canvas ask for an exact redraw when idle. That redraw leaves the background as it is: it holds
+everything but the selection, and only the selection moved.
 
 No redraw: when the layout's compiled module is the one already applied (diff.same_module: a group
 made or dissolved, a grid around panels that stay put), the picture shown is still right. Nothing is
@@ -227,6 +228,10 @@ class Renderer:
         # size or a canvas out of step needs the whole page, and so does an exact picture where a
         # patch would be, or was, shown.
         kind = redraw(unchanged, changed, self.prepared, self.carried, carried)
+        # The kept background holds everything but the prepared artists: while only those moved, it
+        # stays right, also when the picture is drawn whole to be exact.
+        if resized or kind == "full":
+            self.background = None
         if resized or (exact and (kind == "partial" or self.shown_partial)):
             kind = "full"
         before = (
@@ -325,7 +330,6 @@ class Renderer:
         self._animate(False)
         self.fig.canvas.draw()
         self._animate(True)
-        self.background = None  # drawn with the prepared artists in it
 
     def _report(self, doc: dict, owned: list[dict], rgba, top: float) -> dict:
         """What the canvas needs besides the image: the page, every target's geometry, the groups,
@@ -369,19 +373,22 @@ class Renderer:
     def _send_moved(self, out: dict, rgba, top: float, before: list) -> bool:
         """After a partial redraw: send the rectangle around where the moving artists were
         (`before`) and are now. Returns whether that patch is exact: it is not when something that
-        did not move reaches into it, because the patch draws the moving artists over everything."""
+        did not move reaches into where they are now, because they are drawn over everything. Where
+        they were, the background is exact."""
         # The rectangle around the old and new boxes of what moved, in buffer rows (shifted by
         # `top`).
         h_px, w_px = rgba.shape[0], rgba.shape[1]
-        boxes = before + self._boxes(moving=True)
+        now = self._boxes(moving=True)
         x, y, w, h = region = self._region(
-            [[x, y - top, w, h] for x, y, w, h in boxes], w_px, h_px
+            [[x, y - top, w, h] for x, y, w, h in before + now], w_px, h_px
         )  # buffer rows
         if w > 0 and h > 0:  # else all of it is off the page: nothing visible changed, no patch
             self._patch(out, np.asarray(rgba), region)
-        return not any(
-            _intersects([x, y + top, w, h], b) for b in self._boxes(moving=False) + self.unbound
-        )
+        # Each artist's box, with the margin its antialiasing can reach.
+        m = PATCH_MARGIN_PX
+        drawn = [[x - m, y - m, w + 2 * m, h + 2 * m] for x, y, w, h in now]
+        still = self._boxes(moving=False) + self.unbound
+        return not any(_intersects(a, b) for a in drawn for b in still)
 
     def _send_page(self, out: dict, rgba, compare: bool) -> None:
         """After a full draw: the whole page, or with `compare` (the canvas shows the last picture)

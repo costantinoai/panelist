@@ -173,6 +173,56 @@ def test_full_draw_invalidates_the_background():
     assert rend.background is None and rend.has_idle_work()
 
 
+# what the editor asks for a moment after an inexact partial redraw: the same layout, drawn exactly
+REFRESH = {"changed": set(), "unchanged": True, "exact": True}
+
+
+def test_a_change_beyond_the_selection_drops_the_background():
+    # moving the selection: the background without it is still right, also after an exact redraw
+    doc, new, rend, _ = setup(
+        {"op": "translate_target", "target": "note", "dx_mm": 3, "dy_mm": 2}, {"note"}
+    )
+    rend.render(new, 900, changed_targets(doc, new, rend.dependents))
+    rend.render(new, 900, **REFRESH)
+    assert rend.background is not None and not rend.has_idle_work()
+    # another plot moved, or another size: what the background holds changed
+    moved = apply_edit(new, {"op": "place_axes", "target": "right", "rect_mm": [100, 10, 70, 60]})
+    apply_document(moved, rend.fig, rend.targets)
+    rend.render(moved, 900, changed_targets(new, moved, rend.dependents))
+    assert rend.background is None and rend.has_idle_work()
+    rend.idle()
+    rend.render(moved, 700, set())
+    assert rend.background is None
+
+
+def draws(rend) -> list:
+    """Counts the draws of the whole page from now on (one entry each)."""
+    seen = []
+    rend.fig.canvas.mpl_connect("draw_event", seen.append)
+    return seen
+
+
+def test_moves_after_an_exact_redraw_draw_the_selection_only_and_the_same_picture():
+    """Move, exact redraw, move again: the second move needs no new background (on a figure with
+    large scatters each whole draw takes seconds), and shows what a full draw shows."""
+    one = {"op": "place_axes", "target": "left", "rect_mm": [30, 10, 80, 60]}  # over the other plot
+    doc, new, rend, _ = setup(one, {"left"})
+    whole = draws(rend)
+    fast = rend.render(new, 900, changed_targets(doc, new, rend.dependents))
+    assert fast["partial"] and not fast["exact"] and len(whole) == 0
+    page = decode(rend.render(new, 900, **REFRESH)["png"])
+    assert len(whole) == 1 and not rend.has_idle_work()
+    # away from the other plot again
+    back = apply_edit(new, {**one, "rect_mm": [15, 10, 60, 60]})
+    apply_document(back, rend.fig, rend.targets)
+    fast = rend.render(back, 900, changed_targets(new, back, rend.dependents))
+    assert fast["partial"] and len(whole) == 1
+    # it overlaps nothing where it is now, so the picture is exact although it left an overlap: the
+    # editor asks for no whole draw after it
+    assert fast["exact"]
+    assert np.array_equal(composite(page, fast), decode(rend.render(back, 900, exact=True)["png"]))
+
+
 def test_render_scale_is_exact_when_the_figure_width_has_round_off():
     """A compiled layout sets the figure to e.g. 176.9999999998 mm; Agg sizes its buffer with int(),
     so a naive dpi gives a buffer one pixel short and a px_per_mm that disagrees with the renderer's
