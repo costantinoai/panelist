@@ -369,6 +369,63 @@ def test_a_palette_maps_each_series_colour_and_keeps_bands_legends_greys_and_col
     plt.close(fig)
 
 
+def errorbar_figure():
+    """One plot with two error-bar series and a stem plot: legend keys made of several artists."""
+    fig, ax = plt.subplots()
+    ax.errorbar([0, 1], [0, 1], yerr=0.2, fmt="o-", capsize=3, color="#1f77b4", label="one")
+    ax.errorbar([0, 1], [1, 0], yerr=0.2, fmt="s--", capsize=3, color="#d62728", label="two")
+    ax.stem([0, 1], [2, 3], linefmt="#2ca02c", markerfmt="D", basefmt="k", label="stem")
+    ax.legend()
+    return fig, {"a": ax}
+
+
+def key_lines(ax):
+    """The lines drawn in each legend key, by label: (colour, marker colour, width), markers and
+    caps included."""
+    boxes = [
+        row.get_children()
+        for column in ax.get_legend()._legend_handle_box.get_children()
+        for row in column.get_children()
+    ]
+    return {
+        label.get_children()[0].get_text(): [
+            (to_hex(a.get_color()), to_hex(a.get_markerfacecolor()), a.get_linewidth())
+            for a in key.get_children()
+            if isinstance(a, matplotlib.lines.Line2D)
+        ]
+        for key, label in boxes
+    }
+
+
+def test_a_palette_and_a_line_width_reach_every_part_of_an_error_bar_s_legend_key():
+    # an error bar's key is a line, a marker, two caps and the bar: Legend.legend_handles names one
+    fig, t = errorbar_figure()
+    before = key_lines(t["a"])
+    assert [len(before[k]) for k in ("one", "two")] == [4, 4]
+    pal = ["#112233", "#664455", "#227788"]
+    doc = {
+        "panelist": 1,
+        "page": {"width_mm": 150, "height_mm": 75},
+        "targets": {"a": {"type": "Axes"}},
+    }
+    look = {"figure": {"palette": {"name": "P", "colors": pal}, "line_width_pt": 2.5}}
+    apply_document({**doc, "look": look}, fig, t)
+    # the first two series colours are the error bars'; every line, marker and cap has its new colour
+    after = key_lines(t["a"])
+    assert set(after["one"]) == {(pal[0], pal[0], 2.5)}
+    assert set(after["two"]) == {(pal[1], pal[1], 2.5)}
+    # the stem's stems and marker too (its base line is black: not a series)
+    assert {c for c, _, _ in after["stem"]} == {pal[2], "#000000"}
+    # the bars in the keys follow, and so do the curves themselves
+    bars = t["a"].get_legend().findobj(matplotlib.collections.LineCollection)
+    assert [to_hex(c.get_color()[0]) for c in bars] == pal[:2]
+    assert to_hex(t["a"].containers[0][0].get_color()) == pal[0]
+    # without the look, the script's keys again
+    apply_document(doc, fig, t)
+    assert key_lines(t["a"]) == before
+    plt.close(fig)
+
+
 def test_a_panel_palette_is_its_own_scope():
     fig, t, s = run(
         {

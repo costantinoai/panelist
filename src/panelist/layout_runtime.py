@@ -814,6 +814,20 @@ _LEGEND_PARTS = (
 )
 
 
+def _key_artists(leg):
+    """Everything a legend draws in its keys (lines, patches, collections). One key can be several
+    artists: an error bar's is a line, a marker, caps and bars, of which `legend_handles` holds only
+    the first."""
+    kinds = (
+        matplotlib.lines.Line2D,
+        matplotlib.patches.Patch,
+        matplotlib.collections.Collection,
+    )
+    # The legend's own frame is a patch too, but no key.
+    frame = leg.get_frame()
+    return [a for a in leg.findobj(lambda a: isinstance(a, kinds)) if a is not frame]
+
+
 def _text_look(text):
     """A text's label and look (colour, font, alpha), as the plotting code drew it."""
     return text.get_text(), text.get_color(), text.get_fontproperties().copy(), text.get_alpha()
@@ -844,7 +858,7 @@ def _legend_ncols(fig, leg, n, own):
     # The keys and labels being replaced are forgotten by the look's memory, so a later restore does
     # not touch artists that are no longer drawn.
     handles, texts, title, parts = own[5], own[6], own[7], own[8]
-    gone = {id(a) for a in [*leg.legend_handles, *leg.texts]}
+    gone = {id(a) for a in [*_key_artists(leg), *leg.texts]}
     look = fig.__dict__.get("_panelist_look", {})
     for key in [k for k in look if k[0] in gone]:
         del look[key]
@@ -1550,7 +1564,7 @@ def _look_strokes(fig, ax, s):
         leg = ax.get_legend()
         keys = [
             h
-            for h in (leg.legend_handles if leg is not None else [])
+            for h in (_key_artists(leg) if leg is not None else [])
             if isinstance(h, matplotlib.lines.Line2D)
         ]
         for line in (*ax.lines, *keys):  # the legend's keys too, so they match
@@ -1770,6 +1784,5 @@ def _recolor(fig, colors, axes, exclude=()):
             # The plot's own legend is recoloured with the plots.
             legends.append(ax.get_legend())
     for leg in legends:
-        for h in leg.legend_handles:
-            if h is not None:
-                _paint(fig, h, new)
+        for a in _key_artists(leg):
+            _paint(fig, a, new)
