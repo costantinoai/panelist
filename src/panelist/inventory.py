@@ -19,6 +19,9 @@ def _rect_mm(fig, bounds) -> tuple:
 
 def inventory(fig) -> dict:
     """Return {'page_mm', 'axes', 'texts', 'legends'} describing fig, in creation order."""
+    # A layout engine of the script places the plots only when it runs: the positions listed are the
+    # ones a layout starts from.
+    runtime()._lay_out(fig)
     W, H = (round(float(v * MM_PER_INCH), 2) for v in fig.get_size_inches())
     # Each Axes with the rect it is given (by the script, or by a locator of its own; before a fixed
     # aspect shrinks the drawn box) and a summary of what it draws, to recognise it when choosing names.

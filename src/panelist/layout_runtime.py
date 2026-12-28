@@ -133,17 +133,33 @@ def _on_page(ax, bounds, back=False):
     )
 
 
+def _lay_out(fig):
+    """Let the layout engine (constrained, tight) of a figure that was never drawn place its plots.
+    matplotlib runs an engine only when it draws: until then the plots sit at matplotlib's default
+    positions, not where the script shows them. A figure the script has drawn is left as it is: an
+    engine that runs again moves the plots again."""
+    # Without an engine (or with the placeholder of one switched off) the positions are final.
+    engine = fig.get_layout_engine()
+    if engine is None or isinstance(engine, matplotlib.layout_engine.PlaceHolderLayoutEngine):
+        return
+    # Every artist is stale until it is drawn, so one that is not tells that the figure was drawn.
+    if all(a.stale for a in fig.findobj()):
+        fig.draw_without_rendering()
+
+
 def _engine(fig, keep):
-    """The script's layout engine, kept once: switched off for a layout that places things itself,
-    and given back, with every plot the layout moved back in that engine's layout, for one that
-    keeps it (set_position takes a plot out of its layout, and the editor applies every layout to
-    the same live figure)."""
+    """The script's layout engine, kept once: run and then switched off for a layout that places
+    things itself, and given back, with every plot the layout moved back in that engine's layout,
+    for one that keeps it (set_position takes a plot out of its layout, and the editor applies every
+    layout to the same live figure)."""
     # Keep the script's engine once, on the first apply: later applies find the engine the layout
     # set.
     if not hasattr(fig, "_panelist_engine"):
         fig._panelist_engine = fig.get_layout_engine()
-    # The layout places everything itself: an engine would move the plots again at draw time.
+    # The layout places everything itself: an engine would move the plots again at draw time. It
+    # goes only after it has placed them once, so they start from where the script shows them.
     if not keep:
+        _lay_out(fig)
         fig.set_layout_engine("none")
         return
     # The layout keeps the script's engine: give it back, and let it lay out again every plot it
