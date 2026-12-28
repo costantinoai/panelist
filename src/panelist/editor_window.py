@@ -94,10 +94,12 @@ def python_path(extra: str, inherited: str | None) -> str:
     return os.pathsep.join(p for p in (extra, inherited) if p)
 
 
-def starter_text(script: Path, python: str, pythonpath: str) -> tuple[str | None, int]:
-    """A first layout for a figure script that has none yet, made by the plotting Python (it imports
-    the figure's code, which this process may not be able to). Returns the text, or None and that
-    Python's exit code.
+def starter_text(
+    script: Path, python: str, pythonpath: str, figure: str | None = None
+) -> tuple[str | None, int]:
+    """A first layout for a figure script (its `figure`, when it draws several) that has none yet,
+    made by the plotting Python (it imports the figure's code, which this process may not be able
+    to). Returns the text, or None and that Python's exit code.
     """
     # The plotting Python gets this process's environment, plus the extra PYTHONPATH when one was
     # given.
@@ -106,8 +108,9 @@ def starter_text(script: Path, python: str, pythonpath: str) -> tuple[str | None
         env["PYTHONPATH"] = python_path(pythonpath, os.environ.get("PYTHONPATH"))
     # `panelist new <script> --print` draws the figure once and prints a layout for it; nothing is
     # written to disk.
+    chosen = ["--figure", figure] if figure else []
     r = subprocess.run(
-        [python, "-m", "panelist.cli", "new", str(script), "--print"],
+        [python, "-m", "panelist.cli", "new", str(script), "--print", *chosen],
         capture_output=True,
         text=True,
         env=env,
@@ -720,23 +723,24 @@ class Window(QMainWindow):
         super().closeEvent(e)
 
 
-def main(layout: str, python: str, pythonpath: str = "") -> int:
+def main(layout: str, python: str, pythonpath: str = "", figure: str | None = None) -> int:
     """Open the editor window and run until it closes; returns the exit code.
 
     `layout` is a layout file, or a figure script: then the script's own layout is opened, and when
     the script has none yet a first one is made and shown unsaved. `python` is the interpreter that
-    can import the plotting code (it runs the backend); `pythonpath` is extra PYTHONPATH for it."""
+    can import the plotting code (it runs the backend); `pythonpath` is extra PYTHONPATH for it.
+    `figure` is which figure of a script that draws several."""
     layout_path, starter = Path(layout).resolve(), None
     if layout_path.suffix == ".py":
         # A figure script was given: its layout is <script folder>/panelist-layouts/<script
         # name>.layout.json.
         from .layouts import layout_of
 
-        script, layout_path = layout_path, layout_of(layout_path)
+        script, layout_path = layout_path, layout_of(layout_path, figure)
         if not layout_path.exists():
             # No layout yet: start one from what the script draws. It stays in memory until the user
             # saves.
-            starter, code = starter_text(script, python, pythonpath)
+            starter, code = starter_text(script, python, pythonpath, figure)
             # The script could not be drawn: its error is already on stderr; pass its exit code on.
             if starter is None:
                 return code

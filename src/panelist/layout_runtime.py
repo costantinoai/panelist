@@ -236,13 +236,6 @@ def _own_locators(fig):
             follows = _apart(rect, moved)
             if not follows or not _moves_with(ax, ax, rect):
                 fig._panelist_locators[id(ax)] = (ax, ax.get_axes_locator(), follows)
-        # Where a locator follows nothing, the Axes' own position now says where it is. Set after all
-        # are decided: an inset on such an Axes moves with this.
-        for ax, rect in zip(placed, rects):
-            if id(ax) in fig._panelist_locators and not fig._panelist_locators[id(ax)][2]:
-                in_layout = ax.get_in_layout()
-                ax.set_position(rect)
-                ax.set_in_layout(in_layout)
     return fig._panelist_locators
 
 
@@ -258,7 +251,15 @@ def _locators(fig, keep, targets, placed, offsets):
     from that engine. An Axes that follows another plot keeps its locator: it moves and scales with
     that plot, and a place (the names in `placed`) or an offset of its own is not applied, with a
     warning."""
+    first, fig._panelist_located = not hasattr(fig, "_panelist_located"), True
+    fig._panelist_placed = placed  # this apply's, for _goes_along
     for ax, locator, follows in _own_locators(fig).values():
+        # On the first apply, a locator that follows nothing says where the script has its Axes: from
+        # then on the Axes' own position does.
+        if first and not follows:
+            in_layout = ax.get_in_layout()
+            ax.set_position(_located(ax))
+            ax.set_in_layout(in_layout)
         ax.set_axes_locator(locator if follows or keep else None)
     plots = {n: o for n, o in targets.items() if isinstance(o, matplotlib.axes.Axes)}
     for name, ax in plots.items():
@@ -274,6 +275,17 @@ def _locators(fig, keep, targets, placed, offsets):
                 f"layout {'place' if name in placed else 'offsets'} {name!r}: not applied, because "
                 "the plotting code keeps this plot beside or inside another one; it moves with that one"
             )
+
+
+def _goes_along(fig, artist, targets, offsets):
+    """Is this an Axes that is where it belongs once another one is moved? One that its locator keeps
+    beside or on a plot; and a twin that the layout does not move itself while it moves its twin: they
+    share one frame, so putting it back to its own place would take the twin along."""
+    if not isinstance(artist, matplotlib.axes.Axes):
+        return False
+    moved = [targets[n] for n in targets if n in fig._panelist_placed or any(offsets[n])]
+    twins = [a for a in moved if a in artist._twinned_axes.get_siblings(artist)]
+    return _follower(artist) or bool(twins and artist not in moved)
 
 
 def _allocated(ax):
@@ -449,8 +461,7 @@ def _held(fig, targets):
 
     def home(ax):
         """Where the script put an Axes: kept before its first move, else where it still is."""
-        own = getattr(ax, "_panelist_base", None)
-        return own or tuple(ax.get_position(original=True).bounds)
+        return getattr(ax, "_panelist_base", None) or _allocated(ax)
 
     def inside(a, b):
         """Does rect `a` lie inside rect `b`?"""
@@ -474,6 +485,116 @@ def _held(fig, targets):
         if holder is not None and not holder._twinned_axes.joined(holder, ax):
             out.append((ax, holder))
     return out
+
+
+def _script_shows(fig, ax):
+    """Is this Axes visible in the script's own figure, whatever a layout has hidden since?"""
+    look, hidden = (fig.__dict__.get(k, {}) for k in ("_panelist_look", "_panelist_hidden"))
+    if (id(ax), "visible") in look:
+        return look[id(ax), "visible"][2]
+    return hidden[id(ax)][1] if id(ax) in hidden else ax.get_visible()
+
+
+def _library_parts(fig):
+    """The Axes a library drew inside a plot it was given, by id. A locator of the library places at
+    least one of them there (nilearn's slices); then all of them, their colorbar too, are parts of
+    that plot, which takes them along (_carry)."""
+    placed = {i for i, (_, _, follows) in _own_locators(fig).items() if not follows}
+    parts = set()
+    # The plot was there before its parts, and is no hidden helper (an ImageGrid keeps unused
+    # colorbar Axes as large as the whole grid). Without a placed Axes there is nothing to look for.
+    for i, plot in enumerate(fig.axes if placed else ()):
+        if id(plot) in placed or not _script_shows(fig, plot):
+            continue
+        later = {id(ax) for ax in fig.axes[i + 1 :]}
+        inside = {id(ax) for ax, _ in _held(fig, {"plot": plot})} & later
+        if inside & placed:
+            parts |= inside
+    return parts
+
+
+def _plot_name(ax, name_of):
+    """What a plot is called by what it is, or None for one that is only counted; `name_of` holds the
+    names of the plots before it, by id."""
+    # A colorbar belongs to the plot it was drawn for, else to the first one it took room from.
+    bar = getattr(ax, "_colorbar", None)
+    if bar is not None:
+        plots = [getattr(bar.mappable, "axes", None)]
+        plots += getattr(ax, "_colorbar_info", {}).get("parents", [])
+        plot = next((name_of[id(a)] for a in plots if id(a) in name_of), None)
+        return f"{plot}.cbar" if plot else "cbar"
+    # A twin belongs to the plot whose frame it shares (the shortest name: not another twin).
+    twins = [name_of[id(a)] for a in ax._twinned_axes.get_siblings(ax) if id(a) in name_of]
+    if twins:
+        return f"{min(twins, key=len)}.twin"
+    # A label of the author's own, when it can be a name.
+    label = str(ax.get_label())
+    plain = label and not label.startswith("_") and all(c.isalnum() or c in "_-" for c in label)
+    return label if plain else None
+
+
+def _text_names(fig):
+    """The figure texts that say something, as (name, text), by their kind and counted from 1
+    (_figure_texts: "fig:suptitle", "fig:sub0:suptitle", "fig:text0")."""
+    # The script's own words, also after a layout wrote others.
+    written, found, count = fig.__dict__.get("_panelist_content", {}), [], 0
+    for key, text in _figure_texts(fig).items():
+        *sub, kind = key.split(":")[1:]
+        if not written.get((id(text), "text"), (None, None, text.get_text()))[2].strip():
+            continue
+        if kind.startswith("text"):
+            count += 1
+            kind = f"text{count}"
+        found.append((f"sub{int(sub[0][3:]) + 1}.{kind}" if sub else kind, text))
+    return found
+
+
+def _named(fig):
+    """The plots, texts and legends of a figure by name, for a script whose author names none. A name
+    depends on the plotting code alone, so it is the same in every run:
+
+    - a plot: its label when it has a plain one (subplot_mosaic sets it), else ax1, ax2, ... in the
+      order they were made; with .cbar, .twin or .inset after its plot's name for a colorbar, a twin
+      and an inset, so adding one renames no other plot
+    - a legend: .legend after its plot's name; the figure's own: legend
+    - a figure text: suptitle, supxlabel, supylabel (sub1.suptitle in the first subfigure), else
+      text1, text2, ... in the order they were made
+
+    A name taken already gets 2, 3, ... at its end. A plot the script hides has no name, nor has what a
+    library drew inside a plot it was given: that is part of the plot."""
+    named, name_of, parts, counted = {}, {}, _library_parts(fig), 0
+
+    def add(name, artist):
+        """Name one artist, numbering a name that is taken."""
+        n, free = 1, name
+        while free in named:
+            n += 1
+            free = f"{name}{n}"
+        named[free], name_of[id(artist)] = artist, free
+
+    def add_plot(ax, name):
+        """Name a plot, its legends (the current one first) and the insets it holds."""
+        add(name, ax)
+        name = name_of[id(ax)]
+        others = [a for a in ax.artists if isinstance(a, matplotlib.legend.Legend)]
+        for legend in [ax.get_legend(), *others]:
+            if legend is not None:
+                add(f"{name}.legend", legend)
+        for inset in ax.child_axes:
+            if isinstance(inset, matplotlib.axes.Axes):
+                add_plot(inset, f"{name}.inset")
+
+    for ax in fig.axes:
+        if id(ax) in parts or not _script_shows(fig, ax):
+            continue
+        name = _plot_name(ax, name_of)
+        counted += name is None
+        add_plot(ax, name or f"ax{counted}")
+    for name, text in _text_names(fig):
+        add(name, text)
+    for legend in fig.legends:
+        add("legend", legend)
+    return named
 
 
 def _carry(fig, targets):
@@ -513,8 +634,7 @@ def _carried_by_axes(leg):
 def _shift(fig, obj, dx, dy, targets=None, offsets=None):
     """Move obj by (dx, dy) figure fraction from its position before the first apply
     (idempotent)."""
-    # An Axes that its locator keeps beside or on another plot moves with that plot.
-    if isinstance(obj, matplotlib.axes.Axes) and _follower(obj):
+    if _goes_along(fig, obj, targets or {}, offsets or {}):
         return
     # Whether the page is still the script's own size.
     own = tuple(getattr(fig, "_panelist_own_size", fig.get_size_inches())) == tuple(

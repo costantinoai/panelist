@@ -557,8 +557,7 @@ class _Checker:
             self.look(doc["look"], types, set(groups) if isinstance(groups, dict) else set())
 
     def page_source_engine(self, doc) -> None:
-        """Check the page size, the adapter the editor builds the figure with and the layout
-        engine."""
+        """Check the page size, the source the figure is drawn by and the layout engine."""
         # Both page sides, each within the sizes matplotlib and the canvas can hold.
         if "page" in doc and self.keys(doc["page"], "$.page", required=("width_mm", "height_mm")):
             for side in ("width_mm", "height_mm"):
@@ -571,22 +570,34 @@ class _Checker:
                         f"$.page.{side}",
                         f"a page side is {MIN_PAGE_MM:g} to {MAX_PAGE_MM:g} mm, got {v!r}",
                     )
-        # The adapter the editor builds the figure with: a .py path.
+        # What draws the figure: an adapter, or a plain script and which of its figures.
         if "source" in doc and self.keys(
-            doc["source"], "$.source", required=("adapter",), optional=("comment",)
+            doc["source"], "$.source", optional=("adapter", "script", "figure", "comment")
         ):
-            if not isinstance(doc["source"]["adapter"], str) or not doc["source"][
-                "adapter"
-            ].endswith(".py"):
-                self.err(
-                    "$.source.adapter",
-                    "expected a path to a .py adapter, relative to the layout file",
-                )
+            self.source(doc["source"])
         # The layout engine: 'none' (the default) or 'keep'.
         if doc.get("layout_engine", "none") not in LAYOUT_ENGINES:
             self.err(
                 "$.layout_engine", f"expected one of {LAYOUT_ENGINES}, got {doc['layout_engine']!r}"
             )
+
+    def source(self, source: dict) -> None:
+        """Check the source: exactly one .py file, and a figure's name only for a plain script (an
+        adapter returns one figure)."""
+        given = [k for k in ("adapter", "script") if k in source]
+        if not given:
+            self.err("$.source", "missing key 'adapter' (a file with build()) or 'script'")
+        elif len(given) > 1:
+            self.err("$.source", "'adapter' and 'script' are both given: the figure has one source")
+        for k in given:
+            if not isinstance(source[k], str) or not source[k].endswith(".py"):
+                self.err(f"$.source.{k}", "expected a path to a .py file, relative to the layout")
+        # The figure is one plain word, as in the layout's file name.
+        if "figure" in source:
+            if "script" not in source:
+                self.err("$.source.figure", "only a 'script' draws several figures to choose from")
+            elif self.ident(source["figure"], "$.source.figure") and "." in source["figure"]:
+                self.err("$.source.figure", "a figure's name has no dots")
 
     def target_entries(self, targets) -> None:
         """Keep the target entries that are objects for later checks, then check each name, type

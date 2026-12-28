@@ -28,10 +28,10 @@ from PIL import Image, ImageDraw, ImageFont
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
-from panelist.adapters import load_adapter
 from panelist.apply import apply_document
 from panelist.editor_window import main
 from panelist.render import Renderer
+from panelist.sources import build_figure, layout_source
 
 WIN_W, WIN_H, GIF_W, MARGIN = (
     1600,
@@ -134,9 +134,7 @@ class Recording:
         # Build the figure once from the layout's adapter, with a renderer like the editor's.
         doc = json.loads(self.text)
         if self._fig is None:
-            self._fig, self._targets = load_adapter(
-                self.layout.parent / doc["source"]["adapter"]
-            ).build()
+            self._fig, self._targets = build_figure(layout_source(self.layout, doc))
             self._renderer = Renderer(self._fig, self._targets)
         # Lay it out as the editor's current text says, then render at the editor's width.
         apply_document(doc, self._fig, self._targets)

@@ -40,12 +40,12 @@ matplotlib does all of this in code. panelist is for people who would rather arr
 2. **Arrange** it on a millimetre page: move and align panels, put them in layout grids, and set the size, weight and font of every kind of text.
 3. **Save.** The arrangement is stored in a layout file next to your code (`fig.layout.json`).
 4. **Compile.** panelist turns the layout file into a small Python module (`fig_layout.py`) that imports only matplotlib and the standard library's `warnings`. It writes only over a module it generated earlier, never over your script or any other file.
-5. **Apply** it from your script with one call:
+5. **Apply** it from your script, before it saves the figure:
 
 ```python
-from fig_layout import apply_layout
+from fig_layout import apply_layout, targets
 
-apply_layout(fig, targets={"a": ax_a, "b": ax_b})
+apply_layout(fig, targets(fig))
 fig.savefig("fig.pdf")
 ```
 
@@ -175,7 +175,16 @@ cd editor && npm ci && npm run build && cd ..   # build the canvas once (needs N
 
 ### 1. Point panelist at your figure
 
-Write an *adapter*: a small `.py` file with a `build()` function that draws the figure with your own code and returns it together with the objects the layout may move.
+Give it the script as it is:
+
+```bash
+panelist edit fig.py                   # draws the figure and opens it on the canvas
+panelist edit fig.py --figure fig2     # when the script draws several: the one it saves as fig2.pdf
+```
+
+panelist runs the script as Python would, in its own folder, but writes and shows no figure. It names the plots itself: `ax1`, `ax2`, … in the order your code makes them (or by their `subplot_mosaic` label), with `ax1.cbar`, `ax1.twin`, `ax1.inset` and `ax1.legend` for what belongs to a plot. `panelist inspect fig.py` lists what it found.
+
+To choose the names yourself, write an *adapter*: a small `.py` file with a `build()` function that draws the figure with your own code and returns it together with the objects the layout may move.
 
 ```python
 import matplotlib.pyplot as plt
@@ -186,7 +195,7 @@ def build():
     return fig, {"a": ax_a, "b": ax_b}
 ```
 
-`panelist inspect adapter.py` lists everything in a figure that a layout can bind (Axes, figure texts, legends).
+Your script then passes the same names: `apply_layout(fig, targets={"a": ax_a, "b": ax_b})`.
 
 When your plotting code saves its figure itself, two helpers keep every adapter a few lines long (adapters run only in the editor, so they may import panelist; the published figure never does):
 
@@ -206,7 +215,7 @@ def build():
 ```bash
 panelist edit     fig.layout.json                # open the layout on the canvas
 panelist validate fig.layout.json                # report every problem by JSON path
-panelist apply    fig.layout.json adapter.py -o fig.png [--dpi 300]   # save through the generated code, fonts embedded
+panelist apply    fig.layout.json fig.py -o fig.png [--dpi 300]       # save through the generated code, fonts embedded
 panelist compile  panelist-layouts/               # every figure of a project: small modules sharing one panelist_runtime.py
 panelist compile  fig.layout.json                # write fig_layout.py next to the layout (fig.compact.layout.json: fig_compact_layout.py)
 panelist styles                                  # list the style presets, built-in and your own
@@ -217,7 +226,7 @@ In VS Code these steps need no terminal. Right-click the figure script and choos
 
 ### 3. Apply the layout in your script
 
-Import the compiled module and call `apply_layout` once, as shown in [How it works](#how-it-works).
+Import the compiled module and call `apply_layout` once, as shown in [How it works](#how-it-works). `targets(fig)` finds the plots by the same names as the editor; when your script has gained or lost a plot since, the call says so and leaves the figure untouched.
 
 ### Your own style presets (a journal, a lab, a poster)
 

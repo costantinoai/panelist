@@ -86,15 +86,17 @@ What each route covers:
 - *Only in the editor*: everything that needs to know how large things are drawn. Fitting panels into layout grids, snapping, rearranging the grid or scaling the plots for a journal's column width, trimming the page to its content, cropping a plot at the same data scale, "Add a, b, c…" and the journal Check. That logic is in the canvas (TypeScript); there is no terminal command for it. For these, open the editor for the user.
 
 1. **Leave the plotting code as it is.** panelist never writes to it, and neither should you, apart from the one call in step 8, which the user agrees to.
-2. **Write an adapter**: a small `.py` file with `build() -> (fig, targets)`. It draws the figure with the user's own code and returns it with the objects the layout may move: `targets` maps the names the layout uses to artists (Axes, figure texts, legends). A script that already has such a `build()` is its own adapter (`examples/demo/demo_figure.py`). `panelist.adapters` has helpers adapters share:
-   - `capture(draw, intercept=[(module, "save")])` runs plotting code that saves or shows its figure and returns that figure while writing nothing (savefig, show, close and the functions you name are held for the run);
-   - `targets_by_letter(fig, letter=letter_by_size(8), head=head_by_size({...}, above=0.95))` names every Axes, figure text and legend by the panel letter above-left of it (`<letter>.ax00`, `<letter>.t_<slug>`, `head`, `legend<i>`), so the names stay the same while the plotting code changes.
+2. **Give panelist the figure.** Two ways:
+   - *The plotting script as it is.* panelist runs it as `python fig.py` would (in its own folder, which is first on the import path, as `__main__`, with no arguments and matplotlib's default settings), holds `savefig` and `show` so that no figure is written or shown, and names every plot, text and legend itself: `ax1`, `ax2`, … in the order they are made (a plot's label when it has a plain one, as `subplot_mosaic` sets it), `ax1.cbar`, `ax1.twin`, `ax1.inset`, `ax1.legend`, `suptitle`, `text1`, `legend`. Everything else the script does, it does. When it draws several figures, choose one with `--figure NAME`: the name of the file it is saved to (`fig2.pdf`: `fig2`), else its label (`plt.figure("maps")`), else `figure1`; without the option panelist lists them and stops.
+   - *An adapter*, to choose the figure and the names yourself: a small `.py` file with `build() -> (fig, targets)`. It draws the figure with the user's own code and returns it with the objects the layout may move: `targets` maps the names the layout uses to artists (Axes, figure texts, legends). A script that already has such a `build()` is its own adapter (`examples/demo/demo_figure.py`). `panelist.adapters` has helpers adapters share:
+     - `capture(draw, intercept=[(module, "save")])` runs plotting code that saves or shows its figure and returns that figure while writing nothing (savefig, show, close and the functions you name are held for the run);
+     - `targets_by_letter(fig, letter=letter_by_size(8), head=head_by_size({...}, above=0.95))` names every Axes, figure text and legend by the panel letter above-left of it (`<letter>.ax00`, `<letter>.t_<slug>`, `head`, `legend<i>`), so the names stay the same while the plotting code changes.
 
-   An adapter runs only for the editor and the command line, so it may import panelist; the published figure never does.
-3. **See what the figure has**: `panelist inspect adapter.py` prints the page size and every Axes with its frame in page mm, what it draws and its texts.
-4. **Start the layout**: `panelist new adapter.py` writes `panelist-layouts/<adapter name>.layout.json` beside the adapter (the page and targets as the script draws them; it never overwrites). The layout names its adapter in `source.adapter`, relative to the layout file.
+     An adapter runs only for the editor and the command line, so it may import panelist; the published figure never does.
+3. **See what the figure has**: `panelist inspect fig.py` (a script or an adapter) prints the page size and every Axes with its frame in page mm, what it draws and its texts.
+4. **Start the layout**: `panelist new fig.py` writes `panelist-layouts/fig.layout.json` beside it (the page and targets as the script draws them; it never overwrites); with `--figure fig2`, `fig.fig2.layout.json`. The layout names its script or adapter in `source`, relative to the layout file.
 5. **Change the layout.** Three ways, all of them only ever change that one file:
-   - *The user, in the editor*: `panelist edit adapter.py` (needs a display). Tell the user what to do there; "The editor" below lists the gestures.
+   - *The user, in the editor*: `panelist edit fig.py` (needs a display). Tell the user what to do there; "The editor" below lists the gestures.
    - *Scripted edits*, the same operations the editor sends, each one validated and refused as a whole when it does not hold:
 
      ```python
@@ -119,16 +121,22 @@ What each route covers:
 
    Lengths are page millimetres from the top-left corner, y down. Place plots with `place` (`place_axes`): `rect_mm` is the Axes frame, without its labels. Leave `grids` to the editor: a grid is editor data, the canvas computes where each panel goes and stores that as `place` and `offsets`, so a grid written by hand moves nothing.
 6. **Check it**: `panelist validate fig.layout.json` reports every problem by its JSON path (exit code 2 when there is one).
-7. **Look at it**: `panelist apply fig.layout.json adapter.py -o preview.png --dpi 150` saves the figure through the same generated code the published figure uses. Open the picture, then repeat steps 5 to 7.
+7. **Look at it**: `panelist apply fig.layout.json fig.py -o preview.png --dpi 150` saves the figure through the same generated code the published figure uses. Open the picture, then repeat steps 5 to 7.
 8. **Compile and adopt**: `panelist compile fig.layout.json` writes `fig_layout.py` beside the script. The plotting script then adopts the layout with one call, which is the user's change to make or to approve:
 
    ```python
-   from fig_layout import apply_layout
+   from fig_layout import apply_layout, targets          # a plain script: the module finds the targets
+   apply_layout(fig, targets(fig))
+   fig.savefig("fig.pdf")
+   ```
+
+   ```python
+   from fig_layout import apply_layout                   # an adapter: its names, given by hand
    apply_layout(fig, targets={"a": ax_a, "b": ax_b, "a.legend": legend_a})
    fig.savefig("fig.pdf")
    ```
 
-   The names in `targets=` are the layout's `targets`, all of them and no others.
+   The names in `targets=` are the layout's `targets`, all of them and no others: a script that gained or lost a plot is refused, and the figure left untouched. (Two plots that change places in the code are not noticed.) `targets(fig)` returns a plain dict, so one name can be given by hand: `{**targets(fig), "ax2": ax}`. While panelist runs a script that has adopted its layout, `apply_layout` does nothing: the editor starts from the script's own figure, also when the script has changed since.
 
 The worked example is `examples/demo/`: a four-panel figure with made-up data, its layout in `examples/demo/panelist-layouts/demo.layout.json`.
 
@@ -140,16 +148,16 @@ The worked example is `examples/demo/`: a four-panel figure with made-up data, i
 
 | command | what it does | writes |
 |---|---|---|
-| `panelist inspect ADAPTER` | Builds the adapter's figure and lists the page size and every Axes: its index, its frame `rect_mm=(x, y, w, h)` in page mm, what it draws (images, lines, collections, patches, a legend) and its title and axis labels. | nothing |
-| `panelist new SCRIPT [--print]` | Builds the figure through `SCRIPT` (which must define `build()`) and makes its first layout: the page as large as the figure, every target with its type, the adapter named in `source`. `--print` prints the layout instead of writing it. | `<script dir>/panelist-layouts/<script name>.layout.json`; exit 1 when that file exists (never overwrites) |
+| `panelist inspect SCRIPT [--figure NAME]` | Draws the figure of a script or an adapter and lists the page size and every Axes: its index, its frame `rect_mm=(x, y, w, h)` in page mm, what it draws (images, lines, collections, patches, a legend) and its title and axis labels. | nothing |
+| `panelist new SCRIPT [--figure NAME] [--print]` | Draws the figure of `SCRIPT` (a plain script or an adapter) and makes its first layout: the page as large as the figure, every target with its type, the script named in `source`. A script that draws several figures and no `--figure`: lists their names, exit 1. `--print` prints the layout instead of writing it. | `<script dir>/panelist-layouts/<script name>.layout.json` (`<script name>.<figure>.layout.json`); exit 1 when that file exists (never overwrites) |
 | `panelist validate LAYOUT` | Checks a layout document. Prints `LAYOUT: valid`, or every problem with its JSON path (`$.targets.a: ...`). | nothing; exit 2 when invalid |
-| `panelist apply LAYOUT ADAPTER -o FILE [--dpi N]` | Builds the adapter's figure, applies the layout through the same generated code a script would import, and saves it. The suffix of `FILE` picks the format: `.pdf`, `.png`, `.svg`, `.tiff` (or `.tif`). Fonts are embedded as text. `--dpi` (default 300) is the resolution of raster formats and of images inside vector formats. | `FILE`, replaced without asking |
+| `panelist apply LAYOUT SCRIPT -o FILE [--figure NAME] [--dpi N]` | Draws the figure of a script or an adapter (of several the one the layout is for), applies the layout through the same generated code a script would import, and saves it. The suffix of `FILE` picks the format: `.pdf`, `.png`, `.svg`, `.tiff` (or `.tif`). Fonts are embedded as text. `--dpi` (default 300) is the resolution of raster formats and of images inside vector formats. | `FILE`, replaced without asking |
 | `panelist compile LAYOUT [-o OUT.py] [--runtime MODULE]` | Writes the layout's plain-matplotlib module. By default `<layout name>_layout.py` (dots and dashes in the name become `_`), beside the figure script for a layout in `panelist-layouts/`, else next to the layout; `-o` names another file. Without `--runtime` the module holds its helpers itself (one file, nothing else needed). With `--runtime MODULE` the helpers are written once to `MODULE.py` beside the module and imported from there; when `panelist_runtime.py` already lies beside the output, that is done by default. A module name that is a Python keyword or not an identifier is refused. | the module (and the runtime); exit 1 when refused, 2 when the layout is invalid |
 | `panelist compile FOLDER` | Compiles every `*.layout.json` in the folder, each to its own module, all sharing one `panelist_runtime.py`. `-o` is refused here. | the modules and `panelist_runtime.py` |
 | `panelist styles` | Lists every style preset panelist sees (built-in, the project's, the user's): its id, name, where it comes from, the journal guide it follows and the date that guide was read, its page widths. Then the folders the user's own presets are read from. A preset file that is broken is named on stderr. | nothing; exit 1 when a preset file is broken |
 | `panelist styles new ID [--from PRESET] [--dir DIR]` | Starts a preset file `ID.json` with `$schema` set (so JSON editors complete the keys). `--from` copies an existing preset (its source and dates emptied). `--dir` chooses the folder (default: the user's first styles folder); for a project use `--dir panelist-layouts/presets`. An id is letters, digits, `-` and `_`, and never a built-in's. | `DIR/ID.json`; exit 1 when it exists |
 | `panelist styles check FILE...` | Checks preset files: every problem by its JSON path, fonts they name that are not installed here, and a journal preset without a source. | nothing; exit 1 when a file has a problem |
-| `panelist edit LAYOUT_OR_SCRIPT [--python PY] [--pythonpath PATHS]` | Opens the standalone editor (see "The editor"). A `.layout.json` is opened as it is; a script opens its `panelist-layouts/<script name>.layout.json`, else the first layout in that folder that draws the script, else a new layout that stays unsaved until saved. `--python` is the Python that draws the figure (default: the one running panelist); `--pythonpath` adds folders to its `PYTHONPATH`. | the layout, on Save only |
+| `panelist edit LAYOUT_OR_SCRIPT [--figure NAME] [--python PY] [--pythonpath PATHS]` | Opens the standalone editor (see "The editor"). A `.layout.json` is opened as it is; a script opens its `panelist-layouts/<script name>.layout.json`, else the first layout in that folder that draws the script, else a new layout that stays unsaved until saved. `--python` is the Python that draws the figure (default: the one running panelist); `--pythonpath` adds folders to its `PYTHONPATH`. | the layout, on Save only |
 | `panelist serve` | The editor's backend: one JSON request per line on stdin, one answer per line on stdout. The editor hosts start it; you rarely run it by hand. Its requests are listed at the top of `src/panelist/serve.py`. | what the editor saves or exports |
 
 What `compile` will and will not write over (`publish.py`): a module is only ever written over an earlier generated module of its kind (a layout module, a runtime), never over a script, an adapter or any other file; two layouts that map to one module name are refused; every layout is compiled and every destination checked first, then all files are swapped in, or none.
@@ -166,7 +174,7 @@ Environment variables panelist reads:
 
 The editor is one canvas in two hosts. Both show the figure as the plotting code draws it, with the layout applied through the same generated code the published figure runs, and both change only the layout file.
 
-What both hosts need: the canvas build (see Install), a layout that names its adapter in `source.adapter`, and a Python that can import the plotting code and matplotlib. That Python is started as `<python> -m panelist.cli serve` in the layout's folder with `PYTHONNOUSERSITE=1`, so packages installed with `pip install --user` are not seen. The standalone window needs panelist installed in that Python's environment. The VS Code extension carries the package itself and puts it first on that Python's import path, so nothing is installed with pip.
+What both hosts need: the canvas build (see Install), a layout that names its script or adapter in `source`, and a Python that can import the plotting code and matplotlib. That Python is started as `<python> -m panelist.cli serve` in the layout's folder with `PYTHONNOUSERSITE=1`, so packages installed with `pip install --user` are not seen. The standalone window needs panelist installed in that Python's environment. The VS Code extension carries the package itself and puts it first on that Python's import path, so nothing is installed with pip.
 
 **The standalone window:** `panelist edit fig.py` or `panelist edit fig.layout.json` (PySide6 with QtWebEngine, and a display). Edits stay in the window until saved (Ctrl+S or the Save button); closing with unsaved layouts asks Save, Discard or Cancel. Undo and redo are the window's own, kept per layout.
 
@@ -182,7 +190,7 @@ Files named `*.layout.json` then open on the canvas; "Reopen Editor With…" sho
 
 | command | what it does |
 |---|---|
-| panelist: New layout for this figure script | also in the Explorer's right-click menu on a `.py` file. Runs `panelist new` on the script (which must define `build()`) and opens the layout; a layout that is already there is opened as it is |
+| panelist: New layout for this figure script | also in the Explorer's right-click menu on a `.py` file. Runs `panelist new` on the script and opens the layout; a script that draws several figures asks which one; a layout that is already there is opened as it is |
 | panelist: Save and compile this layout | saves the open layout and writes its module, as `panelist compile LAYOUT` does (the canvas's own "Save and compile") |
 | panelist: Install the panelist command (pip) | asks first, then runs `<python> -m pip install panelist==<the extension's version>` as a task in a terminal. Only for the command line: the editor does not need it |
 
@@ -214,7 +222,7 @@ Which Python draws the figure: the `panelist.python` setting when it is set; els
 - Text: selecting a text or a plot shows its Text (or Title, X label, Y label) box in the inspector; double-click a text or a plot on the canvas to type into it (Enter keeps it, Shift+Enter: new line). What the script draws is rewritten through the layout (`content`), never the script; an empty box or Reset gives the script's own text back. With nothing selected, the Page's Figure texts section lists the texts no target names (a suptitle, subfigure titles, `fig.text`); double-click one on the canvas to type into it.
 - Edits stay in the editor until saved (Ctrl+S or the Save button). Closing the standalone window with unsaved layouts asks: Save, Discard or Cancel. VS Code asks itself.
 - Ticks (inspector, a selected plot or a panel's only plot): X and Y (and Z for a 3D plot): the scale (linear, log, symmetric log, logit), Script / At most / Every / Values, the number format and decimals, labels per side, minor ticks; Reset gives the script's ticks back.
-- Ctrl+E (or the export button, or the Page's Export section) saves the figure beside the script as PDF, PNG, SVG or TIFF at a chosen dpi (`export.py`): a fresh run of the script through the same generated module, fonts kept as text (PDF/PS TrueType, SVG text). A file already there is replaced only after Replace it, and a file that appears while the figure is built is never replaced (rendered to a staged file, published in one step); only an image suffix is ever written.
+- Ctrl+E (or the export button, or the Page's Export section) saves the figure beside the script as PDF, PNG, SVG or TIFF at a chosen dpi (`export.py`): a fresh run of the script, in a process of its own (`_draw_apart`: plotting code can change what outlives its figure), through the same generated module, fonts kept as text (PDF/PS TrueType, SVG text). A file already there is replaced only after Replace it, and a file that appears while the figure is built is never replaced (rendered to a staged file, published in one step); only an image suffix is ever written.
 - "Save and compile" (the Export section's Module part, or the palette) saves the layout and writes its module beside the script: `publish.compile_layout`, the plan and all-or-none write of `panelist compile LAYOUT` (one module; a shared `panelist_runtime.py` beside it is kept in use). The hosts only save and relay; a refusal (a file there that panelist did not generate) is shown as the error.
 - "Connect inset" (palette, right-click) with two plots selected (a panel stands for its only plot) makes an inset shape: the smaller plot is the inset. It is never moved, scaled or made to follow a panel; its Stroke section sets colour, width and dash.
 - Bring to front (Ctrl+Shift+]), Bring forward (Ctrl+]), Send backward (Ctrl+[), Send to back (Ctrl+Shift+[) and the right-click menu move the selection's z-order (`zorder.ts`): forward and backward pass the nearest overlapping item, front and back pass everything; a panel moves its plots and what follows it, keeping their order.
@@ -239,12 +247,14 @@ Start with the same Python the editor or the script uses: `<python> -m panelist.
 | `No module named 'PySide6'` from `panelist edit` | the standalone window needs PySide6 with QtWebEngine | install `pyside6 qt6-webengine` (conda-forge), or use VS Code |
 | `the editor's canvas is not built (...)` from `panelist edit` | a clone in which the canvas was never built | `cd editor && npm ci && npm run build` |
 | a segmentation fault when the window starts | two Qt installations in one environment (PySide6 from pip in a conda environment that has Qt) | keep one: conda's `pyside6 qt6-webengine`, or pip's PySide6 in an environment without conda's Qt |
-| `No module named '...'` for a module that lies beside the adapter | an adapter is loaded by its path; its folder is not put on the import path | add that folder: `--pythonpath DIR` for the window, `panelist.pythonPath` in VS Code, `PYTHONPATH=DIR` for the command line |
+| `No module named '...'` for a module that lies beside the adapter | an adapter is loaded by its path; its folder is not put on the import path (a plain script's is) | add that folder: `--pythonpath DIR` for the window, `panelist.pythonPath` in VS Code, `PYTHONPATH=DIR` for the command line |
 | `*.layout.json` opens as text in VS Code | the extension is not loaded | start VS Code in development mode or install the folder (see "The editor"); then "Reopen Editor With…" |
-| `an adapter must define build() -> (fig, targets)` | the file given as adapter (or to `new`, `edit`) has no `build()` | write the adapter (step 2 above) |
+| `an adapter must define build() -> (fig, targets)` | the layout names a file as its adapter that has no `build()` | a plain script goes under `source.script` |
+| `... draws several; choose one with --figure:` | the script draws more than one figure | one of the names listed; in a layout, `"source": {"script": "../fig.py", "figure": "fig2"}` |
+| `... draws no figure` | the script saves, shows and leaves open none (a figure made without pyplot counts once it is saved) | check that it draws one when run with no arguments |
 | `target 'x' is a ...: only Axes, Text and Legend can be bound` | `build()` returned something else in `targets` | return the Axes, the figure text or the legend itself |
 | an import error or a traceback from the plotting code | the adapter runs the user's code: it failed, or its packages are not in this Python | run the adapter with the project's Python; fix it there |
-| `the layout has no 'source.adapter'` | the editor and Export build the figure through the adapter the layout names | add `"source": {"adapter": "../fig.py"}` (relative to the layout file) |
+| `the layout has no 'source'` | the editor and Export draw the figure through the file the layout names | add `"source": {"script": "../fig.py"}` (relative to the layout file; `adapter` for a file with `build()`) |
 | `invalid layout document:` followed by `$.` paths (exit 2) | the layout breaks the schema | fix each path listed; "Layout document (schema 1)" has the rules |
 | `LayoutBindingError` from `apply_layout` | the names or types passed in `targets=` are not the layout's; the message names each one and the figure was left untouched | pass exactly the layout's `targets` |
 | `$.preset: no preset '...' (looked in ...)` | the layout follows a preset that is not installed here | put the preset file in one of the folders named, or remove `preset` |
@@ -263,7 +273,7 @@ In VS Code the backend's stderr is not shown while it runs: when the backend sto
 | `panelist` | yes | schema version, `1` |
 | `page` | yes | `{"width_mm", "height_mm"}`, each 1 to 5000 mm; the figure is resized to exactly this |
 | `targets` | yes | `{name: {"type": "Axes" \| "Text" \| "Legend", "role"?}}`: the objects the script passes in `targets=`. Names use letters, digits, `_`, `-`, `.` |
-| `source` | no | `{"adapter": "path/to/adapter.py"}`, relative to the layout file; used by the editor only |
+| `source` | no | what draws the figure, relative to the layout file: `{"script": "../fig.py", "figure"?: name}` for a plain script (its targets named by the runtime's `_named`, which the compiled module offers as `targets(fig)`; `figure` when it draws several), or `{"adapter": "../adapter.py"}` for a file with `build()` |
 | `layout_engine` | no | `"none"` (default: tight or constrained layout lays the figure out once, as its first draw would (`_lay_out`), and is then switched off so placements stay put) or `"keep"` (the script's engine, kept once by `_engine`, is given back with every plot the layout moved back in its layout) |
 | `place` | no | `[{"target", "rect_mm": [x, y, w, h]}]`: absolute position of an Axes |
 | `offsets` | no | `{target: [dx, dy]}` mm: a target's own move, added to its groups' translations |
@@ -290,7 +300,7 @@ In VS Code the backend's stderr is not shown while it runs: when the backend sto
 - Groups nest. An item belongs to at most one group, and there are no cycles.
 - A target's total offset is its own plus every enclosing group's translation.
 - Only top-level items occupy grid cells.
-- **Several layouts of one figure** (`layouts.py`): each is its own file in the same folder (the script's `panelist-layouts/`) naming the same adapter in `source` (`fig.layout.json`, `fig.compact.layout.json`), compiled to its own module (`module_path`: dots become `_`). The editor's switcher (the pill next to "panelist") lists them, makes a new one from the open text (`<figure>.<name>.layout.json`, one word, never overwrites) and flips between the last two (Ctrl+Shift+L). The standalone window keeps each layout's text, saved state and undo history and re-renders the same figure (no rebuild); VS Code opens the other file in its own tab.
+- **Several layouts of one figure** (`layouts.py`): each is its own file in the same folder (the script's `panelist-layouts/`) naming the same script (and figure) or adapter in `source` (`fig.layout.json`, `fig.compact.layout.json`), compiled to its own module (`module_path`: dots become `_`). The editor's switcher (the pill next to "panelist") lists them, makes a new one from the open text (`<figure>.<name>.layout.json`, one word, never overwrites) and flips between the last two (Ctrl+Shift+L). The standalone window keeps each layout's text, saved state and undo history and re-renders the same figure (no rebuild); VS Code opens the other file in its own tab.
 - **Plot level** (`plots.py`): a panel is entered one level at a time, panel > plot > element. A plot is a nested group: one plot Axes with what belongs to it. The render proposes the plots of a panel of targets (`plot_units`); the editor makes them, as one batch of `group` edits (one undo step), the first time the panel is entered (double-click, Enter), and they are saved, so they never drift when something moves. Opening a layout changes nothing.
   - Certain: a colorbar drawn for one plot goes with it (unless it reaches past that plot: shared by a row); an inset (its frame inside another plot's frame) and a twin (the same frame) go with their host; texts and legends an Axes draws go with it.
   - Companions: plots stacked within 3 mm with nothing between them are one plot when they have the same width or share their x axis (a heatmap and the bars under it), or sit side by side sharing their y axis.
@@ -344,7 +354,8 @@ In VS Code the backend's stderr is not shown while it runs: when the backend sto
 
 - A locator that follows nothing (every plot of an `ImageGrid`, nilearn's slices) is switched off after it was asked once: the Axes stays where the script shows it and is placed like any other. With `layout_engine: "keep"` it stays on until the layout moves its Axes.
 - An Axes kept beside or inside another one (the colorbar of `make_axes_locatable`, an inset) keeps its locator: it moves and scales with that plot. It has no place of its own: a `place` or an offset that differs from its plot's is not applied, with a warning; the editor refuses such a move and stores no place for it when it places many plots (`_keep_followers`).
-- Axes that no target names and whose frame lies inside a named plot's frame (what nilearn draws in the Axes it is given) move with that plot, at its scale (`_held`, `_carry`). A named one goes only where the layout puts it.
+- Axes that no target names and whose frame lies inside a named plot's frame (what nilearn draws in the Axes it is given) move with that plot, at its scale (`_held`, `_carry`). A named one goes only where the layout puts it; in a plain script such parts get no name (`_library_parts`).
+- Twin axes share one frame: when the layout moves one of them, the other goes along (`_goes_along`).
 - `rect_mm` in the render and in `panelist inspect` is the rect the Axes is given by its locator or its position (`_allocated`).
 
 **Shapes and owned texts:**
@@ -404,7 +415,9 @@ Developer tools: `pytest`, `ruff`, `black`; for the TypeScript checks and Pretti
 | `render.py` | render the live figure for the canvas; partial redraws and image patches; no image when nothing drawn changed; renders are numbered (`picture`) and a host says which one its canvas shows (`have`), so a canvas that missed one gets the whole page, and a canvas in step gets only the rectangle of pixels a full draw changed (`sent`) |
 | `serve.py` | `panelist serve`: the editor backend, one JSON object per line on stdin/stdout |
 | `editor_window.py` | `panelist edit`: the standalone Qt host (`Window`: the text, undo and save; `Engine`: the backend process; `Bridge`: the channel to the canvas; one handler method per canvas message) |
-| `adapters.py`, `inventory.py` | load adapters; list the objects a figure can bind |
+| `sources.py` | where a layout's figure comes from (a plain script and which of its figures, or an adapter) and the one place that builds it, for the editor, the command line and the export |
+| `scripts.py` | run a plain script as Python would and name the figures it draws |
+| `adapters.py`, `inventory.py` | load adapters, hold saves while plotting code runs; list the objects a figure can bind |
 | `styles.py`, `presets/`, `schema/` | style presets: the loader, `styles new` and `check`, the schema builder; the built-in preset files; the generated preset JSON Schema |
 | `palettes.py` | the palette catalogue (matplotlib, seaborn) and resolving a palette to stored colours |
 | `plots.py` | the plots a panel splits into (its plot level): the rules, once |

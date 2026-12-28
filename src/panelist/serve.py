@@ -49,7 +49,6 @@ from matplotlib import font_manager  # noqa: E402
 from matplotlib.axes import Axes  # noqa: E402
 
 from . import __version__  # noqa: E402
-from .adapters import load_adapter  # noqa: E402
 from .apply import load_module, runtime  # noqa: E402
 from .compiler import compile_document  # noqa: E402
 from .document import dump, total_offset, validate  # noqa: E402
@@ -61,6 +60,7 @@ from .layouts import new_layout, same_figure, stem  # noqa: E402
 from .diff import changed_targets, same_module  # noqa: E402
 from .render import DEFAULT_WIDTH_PX, Renderer  # noqa: E402
 from .palettes import catalogue  # noqa: E402
+from .sources import build_figure, layout_source  # noqa: E402
 from .styles import effective, load_presets  # noqa: E402
 
 log = logging.getLogger(__name__)
@@ -159,23 +159,19 @@ class Session:
         self.path: Path | None = None  # the open layout's file
 
     def open(self, path: str, text: str, width_px: int = DEFAULT_WIDTH_PX) -> dict:
-        """Open layout `path` with its current `text`: build the figure through the layout's adapter
+        """Open layout `path` with its current `text`: build the figure through the layout's source
         (reporting progress), apply the layout and render it. The result also carries what the
         editor needs once per open: the engine, the presets, the installed fonts and the palette
         catalogue."""
         self.path = Path(path)  # the layout file: finds the project's presets (styles.load_presets)
-        # A layout without an adapter cannot be opened: there is no figure to build.
+        # A layout without a source cannot be opened: there is no figure to build.
         doc = self._parse(text)
-        if "source" not in doc:
-            raise ValueError(
-                "the layout has no 'source.adapter': the editor needs it to build the figure"
-            )
-        # Build the figure through the adapter, reporting the user's code line by line while it
+        source = layout_source(path, doc)
+        # Build the figure, reporting the user's code line by line while it
         # runs.
         t0 = time.perf_counter()
-        adapter = Path(path).parent / doc["source"]["adapter"]
-        with self.channel.watch(f"Running {adapter.name}") if self.channel else _quiet():
-            fig, targets = load_adapter(adapter).build()
+        with self.channel.watch(f"Running {source.file.name}") if self.channel else _quiet():
+            fig, targets = build_figure(source)
         if self.channel:
             self.channel.progress(f"Applying the layout to {len(targets)} objects and drawing")
         # A new figure: nothing applied or compiled for it yet. Render, then count the build time

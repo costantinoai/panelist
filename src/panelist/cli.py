@@ -45,14 +45,19 @@ def command(name: str, help: str, *arguments: tuple[tuple, dict]):
     return register
 
 
+# Every command that draws a script's figure takes this one.
+FIGURE = arg("--figure", help="which figure, for a script that draws several (its saved name)")
+
+
 def reports_layout_errors(fn: Callable[[argparse.Namespace], int]):
     """A layout document with problems is not a crash: every problem is printed by JSON path and the
-    exit code is 2."""
+    exit code is 2. A script whose figure still has to be chosen says which there are: 1."""
 
     @functools.wraps(fn)
     def run(args: argparse.Namespace) -> int:
-        """Run the command; a layout with problems is reported, not raised."""
+        """Run the command; a layout with problems or a missing choice is reported, not raised."""
         from .document import LayoutDocumentError
+        from .scripts import FigureChoice
 
         try:
             return fn(args)
@@ -60,6 +65,10 @@ def reports_layout_errors(fn: Callable[[argparse.Namespace], int]):
             # The error's text is the full list of problems, one per line, each with its JSON path.
             print(e, file=sys.stderr)
             return 2
+        except FigureChoice as e:
+            # The figures to choose from, one per line (the VS Code extension reads them).
+            print(e, file=sys.stderr)
+            return 1
 
     return run
 
@@ -140,16 +149,20 @@ def compile_layouts(args: argparse.Namespace) -> int:
     return 0
 
 
-@command("inspect", "list the bindable objects of an adapter's figure", arg("adapter"))
+@command(
+    "inspect",
+    "list the bindable objects of a script's figure",
+    arg("script", help="a figure script, or an adapter (a .py file with build())"),
+    FIGURE,
+)
 @reports_layout_errors
 def inspect(args: argparse.Namespace) -> int:
-    """Build the adapter's figure and list what a layout can bind in it."""
-    from .adapters import load_adapter
+    """Draw the script's figure and list what a layout can bind in it."""
     from .inventory import format_inventory, inventory
+    from .sources import build_figure, source_of
 
-    # Run the adapter's own plotting code; only the figure matters here, not the names it gives its
-    # targets.
-    fig, _ = load_adapter(args.adapter).build()
+    # Run the plotting code; only the figure matters here, not the names of its targets.
+    fig, _ = build_figure(source_of(args.script, args.figure))
     # Every Axes, figure text and legend, with its position: what a layout's `targets` can name.
     print(format_inventory(inventory(fig)))
     return 0
@@ -157,9 +170,10 @@ def inspect(args: argparse.Namespace) -> int:
 
 @command(
     "apply",
-    "build the adapter's figure, apply the layout, save it",
+    "draw the script's figure, apply the layout, save it",
     arg("layout"),
-    arg("adapter"),
+    arg("script", help="a figure script, or an adapter (a .py file with build())"),
+    FIGURE,
     arg(
         "-o",
         "--output",
@@ -177,12 +191,15 @@ def inspect(args: argparse.Namespace) -> int:
 def apply(args: argparse.Namespace) -> int:
     """Build the figure, apply the layout through the same generated code a script would import, and
     save it."""
-    from .adapters import load_adapter
     from .apply import apply_document
+    from .document import load
     from .export import save
+    from .sources import build_figure, source_of
 
-    # The figure as the plotting code draws it, with the objects the layout names.
-    fig, targets = load_adapter(args.adapter).build()
+    # The figure as the plotting code draws it, with the objects the layout names. Of several
+    # figures it is the one the layout is for, unless another is asked for.
+    chosen = args.figure or load(args.layout).get("source", {}).get("figure")
+    fig, targets = build_figure(source_of(args.script, chosen))
     # The layout is compiled and that compiled module is run: exactly what a published script does.
     apply_document(args.layout, fig, targets)
     # The output's suffix chooses the format (.tif is the same as .tiff).
@@ -285,9 +302,11 @@ def serve(args: argparse.Namespace) -> int:
 @command(
     "new",
     "write a first layout for a figure script: <script dir>/panelist-layouts/<name>.layout.json",
-    arg("script"),
+    arg("script", help="the plotting script as it is, or an adapter (a .py file with build())"),
+    FIGURE,
     arg("--print", action="store_true", help="print the layout instead of writing it"),
 )
+@reports_layout_errors
 def new(args: argparse.Namespace) -> int:
     """Write (or print) the starter layout of a figure script: the page and targets as the script
     draws them."""
@@ -298,14 +317,14 @@ def new(args: argparse.Namespace) -> int:
 
     # Draw the script's figure once and describe it: the page as large as the figure, every object a
     # target.
-    text = json.dumps(starter(Path(args.script)), indent=1) + "\n"
+    text = json.dumps(starter(Path(args.script), args.figure), indent=1) + "\n"
     # --print: the editor asks for the text only (it shows a new layout unsaved); nothing is
     # written.
     if args.print:
         sys.stdout.write(text)
         return 0
     # Else it goes to the script's own layouts folder.
-    out = default_layout(Path(args.script))
+    out = default_layout(Path(args.script), args.figure)
     if out.exists():  # a layout is the user's work: never written over
         print(f"{out} already exists", file=sys.stderr)
         return 1
@@ -321,6 +340,7 @@ def new(args: argparse.Namespace) -> int:
     arg(
         "layout", help="a .layout.json, or a figure script: its panelist-layouts/<name>.layout.json"
     ),
+    FIGURE,
     arg(
         "--python",
         default=sys.executable,
@@ -328,6 +348,7 @@ def new(args: argparse.Namespace) -> int:
     ),
     arg("--pythonpath", default="", help="extra PYTHONPATH for that Python"),
 )
+@reports_layout_errors
 def edit(args: argparse.Namespace) -> int:
     """Open the standalone editor window on the layout."""
     from .paths import CANVAS
@@ -344,7 +365,7 @@ def edit(args: argparse.Namespace) -> int:
     # Imported here: this is the only command that needs Qt.
     from .editor_window import main as edit_main
 
-    return edit_main(args.layout, args.python, args.pythonpath)
+    return edit_main(args.layout, args.python, args.pythonpath, args.figure)
 
 
 def parser() -> argparse.ArgumentParser:

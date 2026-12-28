@@ -6,8 +6,11 @@ It lets panelist edit a figure without changing the code that draws it.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 from pathlib import Path
+
+from .compiler import HELD
 
 
 def load_adapter(path: str | Path):
@@ -39,7 +42,8 @@ def capture(draw, intercept=()):
     # Every figure the plotting code tried to save, in order.
     caught = []
     # Hold every save, show and close, run the plotting code, and put the originals back.
-    _run_held(_capture_swaps(caught, intercept), draw)
+    with run_held(_capture_swaps(caught, intercept)):
+        draw()
     # The first figure saved is the one the plotting code meant to publish; without a save, the
     # newest open one.
     if caught:
@@ -71,11 +75,9 @@ def _capture_swaps(caught: list, intercept) -> list:
         """Stand-in for Figure.savefig: keep the figure, write no file."""
         caught.append(self)
 
-    # Each swap is (object, attribute, stand-in). pyplot's savefig keeps the current figure; show
-    # and close do nothing, so the figure stays open and can be returned.
+    # show and close do nothing, so the figure stays open and can be returned.
     swaps = [
-        (matplotlib.figure.Figure, "savefig", savefig),
-        (plt, "savefig", lambda *a, **k: caught.append(plt.gcf())),
+        *held_swaps(savefig),
         (plt, "show", lambda *a, **k: None),
         (plt, "close", lambda *a, **k: None),
     ]
@@ -92,23 +94,38 @@ def _capture_swaps(caught: list, intercept) -> list:
     return swaps
 
 
-def _run_held(swaps: list, draw) -> None:
-    """Make every swap, run `draw()`, and put every original back, also when `draw` raises."""
-    # The originals, read from the object's own __dict__ where the attribute lives there, so that
-    # restoring puts back exactly what was set (an inherited method is restored as the same lookup).
-    saved = [
-        (obj, name, obj.__dict__[name] if name in vars(obj) else getattr(obj, name))
-        for obj, name, _ in swaps
+def held_swaps(savefig) -> list:
+    """The swaps every held run makes, as (object, attribute, stand-in): both ways of saving go to
+    `savefig(figure, file, ...)`, and a layout the script has adopted is not applied (HELD, asked by
+    the compiled module), so panelist starts from the script's own figure, also when the script has
+    changed since that layout was compiled."""
+    import matplotlib.figure
+    import matplotlib.pyplot as plt
+
+    return [
+        (matplotlib.figure.Figure, "savefig", savefig),
+        (plt, "savefig", lambda *a, **k: savefig(plt.gcf(), *a, **k)),
+        (matplotlib.figure.Figure, HELD, True),
     ]
-    # Hold everything, run the plotting code, and put the originals back even when it fails.
+
+
+@contextlib.contextmanager
+def run_held(swaps: list):
+    """Make every swap while the block runs, and put every original back, also when it raises."""
+    # The originals, read from the object's own __dict__ where the attribute lives there, so that
+    # restoring puts back exactly what was set; an attribute that was not there goes again.
+    absent = object()
+    saved = [(obj, name, vars(obj).get(name, getattr(obj, name, absent))) for obj, name, _ in swaps]
     try:
         for obj, name, new in swaps:
             setattr(obj, name, new)
-        draw()
-    # Every original goes back, also when the plotting code raised.
+        yield
     finally:
         for obj, name, old in reversed(saved):
-            setattr(obj, name, old)
+            if old is absent:
+                delattr(obj, name)
+            else:
+                setattr(obj, name, old)
 
 
 def letter_by_size(size: float):

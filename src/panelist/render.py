@@ -875,16 +875,24 @@ def _dependents(fig, targets: dict) -> dict[str, set[str]]:
         )
         if owner is not None and id(owner) in by_artist and by_artist[id(owner)] != name:
             out.setdefault(by_artist[id(owner)], set()).add(name)
+    plots = {n: a for n, a in targets.items() if isinstance(a, Axes)}
     # The Axes a locator keeps with another one: nudge each bound plot and see which follow. An
     # unnamed inset that the plot itself draws needs nothing: it is drawn with the plot.
     followers = [
         (ax, rt._located(ax)) for ax, _, follows in rt._own_locators(fig).values() if follows
     ]
-    for name, plot in targets.items():
-        for ax, rect in followers if isinstance(plot, Axes) else ():
+    for name, plot in plots.items():
+        for ax, rect in followers:
             other = by_artist.get(id(ax)) or (UNNAMED if ax not in plot.child_axes else None)
             if ax is not plot and other and rt._moves_with(ax, plot, rect):
                 out.setdefault(name, set()).add(other)
+    # Twins share one frame: either one takes the other along.
+    for name, plot in plots.items():
+        twins = {
+            n for n, a in plots.items() if a is not plot and plot._twinned_axes.joined(plot, a)
+        }
+        if twins:
+            out.setdefault(name, set()).update(twins)
     # What a library drew inside a plot it was given goes with that plot.
     for _, plot in rt._held(fig, targets):
         out.setdefault(by_artist[id(plot)], set()).add(UNNAMED)

@@ -133,16 +133,33 @@ async function newLayout(context: vscode.ExtensionContext, uri?: vscode.Uri): Pr
   // `panelist new` draws the figure once, which can take a while: say so meanwhile
   const who = await interpreterFor(script);
   const name = path.basename(script.fsPath);
-  const r = await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title: `panelist: drawing ${name} to start its layout…` },
-    () => runCli(who, pythonEnv(context.extensionPath, script), ["new", script.fsPath], path.dirname(script.fsPath)),
-  );
+  const draw = (chosen: string[]) =>
+    vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: `panelist: drawing ${name} to start its layout…` },
+      () =>
+        runCli(
+          who,
+          pythonEnv(context.extensionPath, script),
+          ["new", script.fsPath, ...chosen],
+          path.dirname(script.fsPath),
+        ),
+    );
+  let r = await draw([]);
+  // a script that draws several figures names them, indented under this line: ask which one
+  const figures = r.err.match(/; choose one with --figure:\r?\n((?: {2}\S+\r?\n?)+)/)?.[1];
+  if (r.code === 1 && figures) {
+    const figure = await vscode.window.showQuickPick(figures.trim().split(/\s+/), {
+      title: `${name} draws several figures: which one gets a layout?`,
+    });
+    if (!figure) return;
+    r = await draw(["--figure", figure]);
+  }
   // the command names the layout it wrote, or the one that was already there (never written over)
   const wrote = r.out.match(/^wrote (.+)$/m)?.[1];
   const existing = r.err.match(/^(.+) already exists$/m)?.[1];
   const layout = r.code === 0 ? wrote : existing;
   if (!layout) {
-    // it failed: the last lines of its error output say why (no build(), an import error, ...)
+    // it failed: the last lines of its error output say why (no figure drawn, an import error, ...)
     const why = r.err.trim().split("\n").slice(-3).join(" ");
     void vscode.window.showErrorMessage(
       `panelist could not start a layout for ${name}: ${why} (Python: ${who.python}, from ${who.from}.)${importHint(r.err)}`,
@@ -183,6 +200,7 @@ class Engine {
   private proc: cp.ChildProcessWithoutNullStreams;
   private nextId = 1;
   private waiting = new Map<number, (r: { result?: any; error?: string }) => void>();
+  private disposed = false; // stopped on purpose: its end is no failure to report
   private buf = "";
 
   /** Start `panelist serve` with the given Python and environment, and route its output: progress lines, answers by
@@ -226,9 +244,10 @@ class Engine {
     const used = `(Python: ${who.python}, from ${who.from}.)`;
     // a Python that does not exist never starts: without this handler Node would throw
     this.proc.on("error", (e) => onExit(`panelist could not start Python: ${e.message} ${used}`));
-    this.proc.on("exit", (code) =>
-      onExit(`panelist serve exited (${code}). ${err.split("\n").slice(-6).join(" ")} ${used}${importHint(err)}`),
-    );
+    this.proc.on("exit", (code) => {
+      if (this.disposed) return;
+      onExit(`panelist serve exited (${code}). ${err.split("\n").slice(-6).join(" ")} ${used}${importHint(err)}`);
+    });
   }
 
   /** Send one request to the engine; resolves with its answer (a result or an error). */
@@ -244,6 +263,7 @@ class Engine {
 
   /** Ask the engine to shut down, and stop it after two seconds if it has not. */
   dispose(): void {
+    this.disposed = true;
     try {
       this.proc.stdin.write(JSON.stringify({ id: 0, method: "shutdown" }) + "\n");
     } catch {
@@ -259,7 +279,7 @@ type Answer = { result?: any; error?: string };
 /** One open layout in one editor tab: its text document, its webview, its own `panelist serve` and what the host
  *  remembers between messages. It only moves text and messages: every edit is computed by the engine. */
 class EditorSession {
-  readonly engine: Engine;
+  engine: Engine;
   private picture: number | null = null; // number of the last render passed on to the canvas: the engine patches only that one
   private editSeq = 0; // the canvas's number of the last edit in the document, echoed on each render
   private width = 1400;
@@ -272,13 +292,17 @@ class EditorSession {
     private readonly document: vscode.TextDocument,
     private readonly panel: vscode.WebviewPanel,
     private readonly who: Interpreter,
-    env: NodeJS.ProcessEnv,
+    private readonly env: NodeJS.ProcessEnv,
   ) {
-    // the engine runs in the layout's folder; its failures and its progress while opening go to the canvas
-    this.engine = new Engine(
-      path.dirname(document.uri.fsPath),
-      who,
-      env,
+    this.engine = this.startEngine();
+  }
+
+  /** A new engine, in the layout's folder; its failures and its progress while opening go to the canvas. */
+  private startEngine(): Engine {
+    return new Engine(
+      path.dirname(this.document.uri.fsPath),
+      this.who,
+      this.env,
       (msg) => this.post({ type: "error", message: msg }),
       (text) => this.post({ type: "busy", text }),
     );
@@ -363,6 +387,14 @@ class EditorSession {
   /** The canvas is ready: build the figure from the document's text at the canvas's width and show it; then list the
    *  figure's layouts, and in a self-test start the scripted run (or end it at once when the figure did not open). */
   onReady = async (m: any): Promise<void> => {
+    // a hidden tab that is shown again starts a new canvas, and the figure is drawn anew: in an engine of its own, since
+    // the plotting code may have changed things in the old one that outlive its figure
+    if (this.opened) {
+      this.engine.dispose();
+      this.engine = this.startEngine();
+      this.picture = null;
+      this.inFlight = this.queued = this.queuedExact = false; // the old engine's answers never come
+    }
     // the width the canvas wants, and a note while the script builds the figure
     this.width = m.width_px;
     this.post({ type: "busy", text: "Building the figure with its own code (this can take a while)…" });

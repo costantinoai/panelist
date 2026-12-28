@@ -2,6 +2,10 @@
 generated module the published figure runs, saved with its fonts embedded. The editor's Export and
 `panelist apply` both use it.
 
+The figure is drawn in a Python process of its own. Plotting code can change what outlives its figure
+(a date converter or a colormap it registers, the state of its own modules), so a second run in the
+editor's process could draw another picture than the first.
+
 Fonts are kept as text: TrueType in PDF and PostScript (fonttype 42, as journals such as Nature ask)
 and real text in SVG, so a journal can still edit them. Nothing is written over an existing file
 unless asked, and only files with an image format's suffix are ever written (never a script).
@@ -9,17 +13,20 @@ unless asked, and only files with an image format's suffix are ever written (nev
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import matplotlib
 
-from .adapters import load_adapter
 from .apply import load_module
 from .compiler import compile_document
 from .layouts import FOLDER, stem
+from .sources import build_figure, layout_source
 
 log = logging.getLogger(__name__)
 
@@ -57,7 +64,7 @@ def export(
     out: Path | None = None,
     overwrite: bool = False,
 ) -> dict:
-    """Build the figure from the layout's adapter, apply `doc` and save it. Returns {"path",
+    """Build the figure from the layout's source, apply `doc` and save it. Returns {"path",
     "bytes"}, or {"path", "exists": True} without writing when the file exists and `overwrite` is
     false."""
     # Refuse an unknown format and a resolution outside what the editor offers.
@@ -73,20 +80,13 @@ def export(
     # A file already there is replaced only when the user said so: report it instead.
     if out.exists() and not overwrite:
         return {"path": str(out), "exists": True}
-    # Without an adapter there is no way to build the figure.
-    if "source" not in doc:
-        raise ValueError("the layout has no 'source.adapter': export needs it to build the figure")
-    import matplotlib.pyplot as plt
-
-    # A fresh figure from the adapter, laid out by the same generated module the published figure
-    # imports, rendered to a hidden file beside the destination and only then moved into place.
-    fig, targets = load_adapter(Path(layout).parent / doc["source"]["adapter"]).build()
+    # Without a source there is no way to build the figure: refused before anything is drawn.
+    layout_source(layout, doc)
+    # Rendered to a hidden file beside the destination and only then moved into place.
     tmp = out.with_name(f".{out.name}.{os.getpid()}.tmp")
     try:
-        # Lay the figure out, then render it to the staged file.
-        load_module(compile_document(doc, layout=layout)).apply_layout(fig, targets)
         out.parent.mkdir(parents=True, exist_ok=True)
-        save(fig, tmp, fmt, dpi)
+        _draw_apart(str(Path(layout).resolve()), doc, fmt, dpi, str(tmp.resolve()))
         log.info("rendered %s at %g dpi for %s", fmt, dpi, out)
         # Replacing was asked for: swap the staged file in. Otherwise publish it only if the name is
         # still free.
@@ -100,10 +100,34 @@ def export(
             )
             return {"path": str(out), "exists": True}
     finally:
-        # Whatever happened, no staged file is left behind and the figure is closed.
+        # Whatever happened, no staged file is left behind.
         tmp.unlink(missing_ok=True)
-        plt.close(fig)
     return {"path": str(out), "bytes": out.stat().st_size}
+
+
+def _draw_apart(*job) -> None:
+    """`_draw(*job)` in a new process of this Python. Its log and the plotting code's messages go to
+    this process's stderr; when it fails, the last line of them is the error."""
+    run = subprocess.run(
+        [sys.executable, "-m", "panelist.export"],
+        input=json.dumps(job),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    sys.stderr.write(run.stderr)
+    if run.returncode:
+        said = run.stderr.strip().splitlines() or [f"exit code {run.returncode}"]
+        raise RuntimeError(f"the figure could not be drawn for the export: {said[-1]}")
+
+
+def _draw(layout: str, doc: dict, fmt: str, dpi: float, out: str) -> None:
+    """Run the plotting code, lay its figure out by the module the published figure imports, and save
+    it."""
+    fig, targets = build_figure(layout_source(layout, doc))
+    load_module(compile_document(doc, layout=layout)).apply_layout(fig, targets)
+    save(fig, Path(out), fmt, dpi)
 
 
 def _publish_new(tmp: Path, out: Path) -> bool:
@@ -128,3 +152,8 @@ def _publish_new(tmp: Path, out: Path) -> bool:
             return True
         except FileExistsError:
             return False
+
+
+# The process _draw_apart starts: its job comes on stdin, which the plotting code then finds empty.
+if __name__ == "__main__":
+    _draw(*json.loads(sys.stdin.read()))
