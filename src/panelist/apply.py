@@ -6,15 +6,28 @@ import functools
 import types
 from pathlib import Path
 
-from .compiler import compile_document
+from .compiler import compile_document, module_parts
 from .document import load
+
+
+@functools.lru_cache(maxsize=8)
+def _compiled(part: str, filename: str, line: int) -> types.CodeType:
+    """Compile `part` of a module as the text that starts at `line` of `filename` (blank lines stand
+    in for what is above it, so its line numbers are the whole module's). Kept for the parts seen
+    last: the helpers are the same text in every layout module and most of it, so they are compiled
+    once and each further layout costs only its own lines."""
+    return compile("\n" * (line - 1) + part, filename, "exec")
 
 
 def load_module(source: str, name: str = "panelist_layout") -> types.ModuleType:
     """Execute generated layout source as a fresh module (no file written)."""
     mod = types.ModuleType(name)
-    # Compiling under a pseudo file name makes tracebacks from the generated code name the module.
-    exec(compile(source, f"<{name}>", "exec"), mod.__dict__)
+    # The module runs part by part in one namespace, each part compiled at its own line. Compiling
+    # under a pseudo file name makes tracebacks from the generated code name the module.
+    line = 1
+    for part in module_parts(source):
+        exec(_compiled(part, f"<{name}>", line), mod.__dict__)
+        line += part.count("\n")
     return mod
 
 

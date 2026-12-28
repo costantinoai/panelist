@@ -252,13 +252,14 @@ class Renderer:
         # whole pixels at the top, so the buffer's first row lies `top` (under one pixel) below the
         # page top.
         top = self.fig.bbox.height - rgba.shape[0]
-        # Measure what was drawn, refresh each target's group, and, after a whole-page draw, the
-        # unnamed artists.
+        # Measure what was drawn and refresh each target's group.
         self._describe(doc, described)
         self._relate(doc)
-        # After a draw that measured every target, or moved some of them, the artists no target names
-        # too.
-        if kind != "none" and (described == set(self.targets) or UNNAMED in (changed or ())):
+        # After any draw, the artists no target names and the figure's texts too: a subfigure's
+        # box follows the named plots inside it, and a figure text that is a target moves with
+        # its offset, so their boxes change with a move of one target as well. (Measuring them
+        # is cheap beside a draw: a few boxes, no pixels.)
+        if kind != "none":
             self._describe_unbound()
         t2 = time.perf_counter()
         # The report, then the image: none, a patch of what moved, or the page (or the part of it
@@ -646,9 +647,9 @@ class Renderer:
         info["xscale_params"], info["yscale_params"] = (
             _scale_params(a) for a in (artist.xaxis, artist.yaxis)
         )
-        own = self.fig.__dict__.get("_panelist_views", {}).get(
+        own = self.fig.__dict__.get("_panelist_uncropped", {}).get(
             id(artist)
-        )  # the script's own, before a crop
+        )  # the limits before the layout's crop, in the layout's scales (runtime _view)
         info["own_xlim"], info["own_ylim"] = (
             ([float(v) for v in own[1]], [float(v) for v in own[2]])
             if own
@@ -861,20 +862,12 @@ def _scale_params(axis) -> dict:
 
 def _dependents(fig, targets: dict) -> dict[str, set[str]]:
     """For each bound Axes, what else moves whenever it moves: the bound legends and texts it draws,
+    the Axes twinned with it together with what those draw (matplotlib gives twins one position),
     the bound Axes that a locator keeps beside or on it, and UNNAMED when Axes no target names move
     with it (only a full draw shows those). Read from the live figure, never from names."""
-    # Each bound artist's owner: a legend's parent, a text's Axes; when that owner is another bound
-    # target, record it.
     rt, by_artist = runtime(), {id(a): n for n, a in targets.items()}
-    out: dict[str, set[str]] = {}
-    for name, artist in targets.items():
-        owner = (
-            getattr(artist, "parent", None)
-            if hasattr(artist, "get_bbox_to_anchor")
-            else getattr(artist, "axes", None)
-        )
-        if owner is not None and id(owner) in by_artist and by_artist[id(owner)] != name:
-            out.setdefault(by_artist[id(owner)], set()).add(name)
+    drawn = _drawn_by(targets)
+    out = {name: set(carried) for name, carried in drawn.items()}
     plots = {n: a for n, a in targets.items() if isinstance(a, Axes)}
     # The Axes a locator keeps with another one: nudge each bound plot and see which follow. An
     # unnamed inset that the plot itself draws needs nothing: it is drawn with the plot.
@@ -886,16 +879,43 @@ def _dependents(fig, targets: dict) -> dict[str, set[str]]:
             other = by_artist.get(id(ax)) or (UNNAMED if ax not in plot.child_axes else None)
             if ax is not plot and other and rt._moves_with(ax, plot, rect):
                 out.setdefault(name, set()).add(other)
-    # Twins share one frame: either one takes the other along.
-    for name, plot in plots.items():
-        twins = {
-            n for n, a in plots.items() if a is not plot and plot._twinned_axes.joined(plot, a)
-        }
-        if twins:
-            out.setdefault(name, set()).update(twins)
+    # Twins carry each other, and each carries what the other draws.
+    for name, twins in _twins(targets).items():
+        for twin in twins:
+            out.setdefault(name, set()).update({twin}, drawn.get(twin, ()))
     # What a library drew inside a plot it was given goes with that plot.
     for _, plot in rt._held(fig, targets):
         out.setdefault(by_artist[id(plot)], set()).add(UNNAMED)
+    return out
+
+
+def _drawn_by(targets: dict) -> dict[str, set[str]]:
+    """For each bound Axes, the bound legends and texts it draws."""
+    # Each bound artist's owner: a legend's parent, a text's Axes; when that owner is another bound
+    # target, record it.
+    by_artist = {id(a): n for n, a in targets.items()}
+    out: dict[str, set[str]] = {}
+    for name, artist in targets.items():
+        owner = (
+            getattr(artist, "parent", None)
+            if hasattr(artist, "get_bbox_to_anchor")
+            else getattr(artist, "axes", None)
+        )
+        if owner is not None and id(owner) in by_artist and by_artist[id(owner)] != name:
+            out.setdefault(by_artist[id(owner)], set()).add(name)
+    return out
+
+
+def _twins(targets: dict) -> dict[str, set[str]]:
+    """For each bound Axes that has bound twins, their names (the runtime's `_twinned` says which
+    Axes are twinned)."""
+    by_artist = {id(a): n for n, a in targets.items()}
+    out: dict[str, set[str]] = {}
+    for name, artist in targets.items():
+        # The twins that are targets too, itself left out (an artist without twins is alone).
+        twins = {by_artist[id(a)] for a in runtime()._twinned(artist) if id(a) in by_artist}
+        if twins - {name}:
+            out[name] = twins - {name}
     return out
 
 

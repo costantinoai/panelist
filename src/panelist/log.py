@@ -23,6 +23,7 @@ ROOT = "panelist"  # the logger every panelist module's logger hangs under
 LEVEL_ENV = "PANELIST_LOG"  # a level name (DEBUG, INFO, ...) in the environment; processes panelist starts inherit it
 FORMAT = "panelist %(levelname)s %(name)s: %(message)s"
 LEVELS = (logging.WARNING, logging.INFO, logging.DEBUG)  # no -v, -v, -vv
+FONTS = "matplotlib.font_manager"  # matplotlib's logger for fonts it looks up (not panelist's)
 
 
 def level_for(verbosity: int) -> int:
@@ -60,11 +61,37 @@ class _Stderr(logging.StreamHandler):
         return sys.stderr
 
 
+class _Once(logging.Filter):
+    """Lets a warning through the first time it is said and drops its repeats. matplotlib warns
+    "findfont: Font family 'Arial' not found." for every text of every draw that names a font this
+    machine lacks (a preset names several; the first one found is used): hundreds of equal lines
+    per draw, each formatted and written while the editor waits for its picture."""
+
+    def __init__(self):
+        """Start with nothing said."""
+        super().__init__()
+        self.said = set()
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        """True for a line not said before, and for everything below a warning (debug lines are
+        asked for, and there is no end of different ones to remember)."""
+        if record.levelno < logging.WARNING:
+            return True
+        line = record.getMessage()
+        new = line not in self.said
+        self.said.add(line)
+        return new
+
+
 def setup(verbosity: int = 0) -> None:
-    """Send panelist's log lines to stderr at the level asked for. Safe to call again: it only
-    changes the level."""
+    """Send panelist's log lines to stderr at the level asked for, and matplotlib's font warnings
+    once each. Safe to call again: it only changes the level."""
     logger = logging.getLogger(ROOT)
     logger.setLevel(level_for(verbosity))
+    # matplotlib's own logger for fonts: one filter, however often this is called.
+    fonts = logging.getLogger(FONTS)
+    if not any(isinstance(f, _Once) for f in fonts.filters):
+        fonts.addFilter(_Once())
     # One handler only, however often this is called (tests call the command line many times in one
     # process).
     if not logger.handlers:

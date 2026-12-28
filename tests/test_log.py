@@ -65,3 +65,46 @@ def test_the_backend_answers_a_failed_request_on_stdout_and_logs_its_traceback_o
         {"id": 8, "result": "bye"},
     ]
     assert "panelist ERROR panelist.serve: request failed" in r.stderr and "Traceback" in r.stderr
+
+
+def test_setup_puts_one_filter_on_matplotlibs_font_logger():
+    log.setup(0)
+    log.setup(0)
+    filters = logging.getLogger(log.FONTS).filters
+    assert len([f for f in filters if isinstance(f, log._Once)]) == 1
+
+
+def test_a_font_warning_matplotlib_repeats_is_shown_once(caplog, monkeypatch):
+    fonts = logging.getLogger(log.FONTS)
+    monkeypatch.setattr(fonts, "filters", [log._Once()])  # a filter that has let nothing through
+    # matplotlib says this for every text of every draw that names a missing font.
+    with caplog.at_level(logging.DEBUG, logger=log.FONTS):
+        for family in ("Arial", "Arial", "Helvetica", "Arial"):
+            fonts.warning("findfont: Font family %r not found.", family)
+        # Lines below a warning are not held back: someone asked for them.
+        fonts.debug("findfont: Matching sans.")
+        fonts.debug("findfont: Matching sans.")
+    assert [r.getMessage() for r in caplog.records if r.name == log.FONTS] == [
+        "findfont: Font family 'Arial' not found.",
+        "findfont: Font family 'Helvetica' not found.",
+        "findfont: Matching sans.",
+        "findfont: Matching sans.",
+    ]
+
+
+def test_a_draw_with_a_missing_font_writes_one_line_to_stderr():
+    # A figure whose texts name a font no machine has, drawn twice in a process set up like the
+    # command line's: matplotlib warns for every text of both draws.
+    code = (
+        "import matplotlib; matplotlib.use('Agg')\n"
+        "import matplotlib.pyplot as plt\n"
+        "from panelist import log\n"
+        "log.setup(0)\n"
+        "fig, ax = plt.subplots()\n"
+        "ax.set_title('t', family=['No Such Font 1234', 'DejaVu Sans'])\n"
+        "ax.set_xlabel('x', family=['No Such Font 1234', 'DejaVu Sans'])\n"
+        "fig.canvas.draw(); fig.canvas.draw()\n"
+    )
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0
+    assert r.stderr.count("findfont: Font family 'No Such Font 1234' not found.") == 1

@@ -154,7 +154,7 @@ def _engine_state(fig):
     for ax in fig.axes:
         if ax.get_subplotspec() is not None or hasattr(ax, "_colorbar_info"):
             boxes += [ax._originalPosition, ax._position]
-    for f in fig.findobj(matplotlib.figure.FigureBase):
+    for f in _figures_in(fig):
         if f is not fig:
             boxes.append(f.bbox_relative)
         for text in (f._suptitle, f._supxlabel, f._supylabel):
@@ -190,7 +190,7 @@ def _engine(fig, keep):
         titles = [t for t in (fig._suptitle, fig._supxlabel, fig._supylabel) if t is not None]
         fig._panelist_own_place = {id(t): (t, tuple(t.get_position())) for t in titles}
         # The figure legends as the script placed them: their anchor box and corner.
-        figures = fig.findobj(matplotlib.figure.FigureBase)
+        figures = _figures_in(fig)
         fig._panelist_anchors = [
             (leg, leg._bbox_to_anchor, _corner(leg)) for f in figures for leg in f.legends
         ]
@@ -305,7 +305,7 @@ def _past_engine(fig, targets):
     for ax, rect, (dx, dy) in moves.values():
         x, y, w, h = _on_page(ax, shown[id(ax)])
         # Out of the engine's hands, with its twins: the engine would move all of them.
-        for twin in ax._twinned_axes.get_siblings(ax):
+        for twin in _twinned(ax):
             _own_in_layout(twin)
             twin.set_in_layout(False)
         ax.set_position(_on_page(ax, rect or (x + dx, y + dy, w, h), back=True))
@@ -370,7 +370,7 @@ def _own_locators(fig):
     colorbars) is left out: moving that Axes works as for any other. Decided once, before the first
     move, by nudging the Axes."""
     if not hasattr(fig, "_panelist_locators"):
-        every = fig.findobj(matplotlib.axes.Axes)
+        every = _axes_in(fig)
         placed = [ax for ax in every if ax.get_axes_locator() is not None]
         # Where each locator puts its Axes, now and while every Axes of the figure is nudged.
         rects = [_located(ax) for ax in placed]
@@ -429,7 +429,7 @@ def _goes_along(fig, artist, targets, offsets):
     if not isinstance(artist, matplotlib.axes.Axes):
         return False
     moved = [targets[n] for n in targets if n in fig._panelist_placed or any(offsets[n])]
-    twins = [a for a in moved if a in artist._twinned_axes.get_siblings(artist)]
+    twins = [a for a in moved if a in _twinned(artist)]
     return _follower(artist) or bool(twins and artist not in moved)
 
 
@@ -566,6 +566,14 @@ def _kept(fig, bounds, frame=(0.0, 0.0, 1.0, 1.0)):
     return (left, 1 - top - h * ky, w * kx, h * ky)
 
 
+def _twinned(ax):
+    """An Axes and every Axes twinned with it (twinx, twiny): matplotlib gives them one position,
+    so placing one moves them all."""
+    # matplotlib keeps twins in a grouper; an Axes without one stands alone.
+    grouper = getattr(ax, "_twinned_axes", None)
+    return grouper.get_siblings(ax) if grouper is not None else [ax]
+
+
 def _axes_base(ax):
     """Keep an Axes' own position (and whether its engine lays it out) before its first move, and
     its twins' at the same time: matplotlib moves twinned axes together, so a twin first met after
@@ -574,9 +582,8 @@ def _axes_base(ax):
     # First move of this Axes: keep its own position, and that of every Axes twinned with it, which
     # moves with it.
     if not hasattr(ax, "_panelist_base"):
-        grouper = getattr(ax, "_twinned_axes", None)
         # Each twin is kept only once: the first kept base is the script's own.
-        for a in (grouper.get_siblings(ax) if grouper is not None else [ax]):
+        for a in _twinned(ax):
             if not hasattr(a, "_panelist_base"):
                 a._panelist_base = tuple(a.get_position(original=True).bounds)
                 _own_in_layout(a)
@@ -673,7 +680,7 @@ def _plot_name(ax, name_of):
         plot = next((name_of[id(a)] for a in plots if id(a) in name_of), None)
         return f"{plot}.cbar" if plot else "cbar"
     # A twin belongs to the plot whose frame it shares (the shortest name: not another twin).
-    twins = [name_of[id(a)] for a in ax._twinned_axes.get_siblings(ax) if id(a) in name_of]
+    twins = [name_of[id(a)] for a in _twinned(ax) if id(a) in name_of]
     if twins:
         return f"{min(twins, key=len)}.twin"
     # A label of the author's own, when it can be a name.
@@ -1037,6 +1044,10 @@ def _style_axes(ax, roles):
             for axis in (ax.xaxis, ax.yaxis, getattr(ax, "zaxis", None)):
                 if axis is not None:
                     _remember_ticks(axis)
+                    # The offset text's own style is kept here too, before the tick settings
+                    # change: matplotlib gives it the tick labels' colour itself, so kept after
+                    # them it would be remembered in the layout's colour and never go back.
+                    _remember(axis.get_offset_text())
             # One call styles the tick labels of both axes, major and minor.
             ax.tick_params(axis="both", which="both", **kw)
         # The offset text (the '1e3' at an axis end) is styled like the tick labels.
@@ -1056,6 +1067,32 @@ def _style_axes(ax, roles):
             _style_axes(cb.ax, {r: roles[r] for r in ("axis_label", "tick_label") if r in roles})
 
 
+def _axes_in(artist):
+    """Every Axes under a figure, a subfigure or an Axes (its insets), in the order
+    `findobj(Axes)` gives them: an artist's children first, then the artist itself. Only figures
+    and Axes hold Axes, so only those are walked; findobj visits every line, tick and text of the
+    figure for the same list, and every apply asks for it several times."""
+    found = []
+    # What a figure or an Axes holds that can hold Axes itself: subfigures and Axes (insets).
+    for child in artist.get_children():
+        if isinstance(child, (matplotlib.axes.Axes, matplotlib.figure.FigureBase)):
+            found += _axes_in(child)
+    # Then the artist itself, when it is an Axes (a figure is not listed).
+    if isinstance(artist, matplotlib.axes.Axes):
+        found.append(artist)
+    return found
+
+
+def _figures_in(fig):
+    """A figure's subfigures, at every depth, and then the figure itself: the order of
+    `findobj(FigureBase)`, without visiting what the figures hold."""
+    found = []
+    # Each subfigure's own subfigures come before it, and the figure asked about comes last.
+    for sub in fig.subfigs:
+        found += _figures_in(sub)
+    return found + [fig]
+
+
 def _style_figure(fig, roles, named):
     """Every text in the figure (styles.all_text): every Axes, and in the figure and its subfigures
     the titles (suptitle: title; supxlabel, supylabel: axis_label), legends and other texts
@@ -1063,11 +1100,11 @@ def _style_figure(fig, roles, named):
     # Named Text targets are styled by their own role, after this.
     named = {id(x) for x in named}
     # Every Axes, also those in subfigures, by the same rules as a named one.
-    for ax in fig.findobj(matplotlib.axes.Axes):
+    for ax in _axes_in(fig):
         _style_axes(ax, roles)
     # Then the figure and each subfigure: their figure-level titles and texts by kind, and their
     # legends.
-    for f in fig.findobj(matplotlib.figure.FigureBase):
+    for f in _figures_in(fig):
         sup = {
             id(getattr(f, "_suptitle", None)): "title",
             id(getattr(f, "_supxlabel", None)): "axis_label",
@@ -1179,19 +1216,25 @@ def _restore_legends(fig, columned=()):
         _set_corner(leg, corner)
 
 
+def _owned(fig):
+    """The texts and shapes the layout owns: the figure's own texts and artists that carry its gid
+    prefix (every one is made with fig.text or fig.add_artist, so nothing else needs a look)."""
+    return [a for a in [*fig.texts, *fig.artists] if (a.get_gid() or "").startswith(_GID)]
+
+
 def _owned_zorder(fig, key, z):
     """The z-order of a shape or text the layout owns (found by its gid)."""
-    for a in fig.findobj(lambda o: o.get_gid() == _GID + key):
-        a.set_zorder(z)
+    # An inset shape is several artists under one gid (its box and its lines): all of them.
+    for a in _owned(fig):
+        if a.get_gid() == _GID + key:
+            a.set_zorder(z)
 
 
 def _clear_owned_texts(fig):
     """Remove the previous document's text set before creating the current set."""
-    # The layout's own texts and shapes carry its gid prefix; every apply removes them and draws the
-    # current ones.
-    for a in [*fig.texts, *fig.artists]:
-        if (a.get_gid() or "").startswith(_GID):
-            a.remove()
+    # Every apply removes the layout's own texts and shapes and draws the current ones.
+    for a in _owned(fig):
+        a.remove()
 
 
 def _owned_text(fig, key, text, st, ha, va, anchor=None, at=None, box=None):
@@ -1246,11 +1289,15 @@ def _view(ax, xlim, ylim):
     # Remember the limits of this plot and every plot sharing an axis with it, before the crop
     # changes them all.
     seen = fig.__dict__.setdefault("_panelist_views", {})
+    uncropped = fig.__dict__.setdefault("_panelist_uncropped", {})
     for a in (
         ax,
         *ax.get_shared_x_axes().get_siblings(ax),
         *ax.get_shared_y_axes().get_siblings(ax),
     ):
+        # The limits this apply found before its first crop of the plot, in the scales the layout
+        # sets: what the editor shows as the plot's own limits and a crop's reset grows back to.
+        uncropped.setdefault(id(a), (a, a.get_xlim(), a.get_ylim()))
         if id(a) not in seen:
             seen[id(a)] = (
                 a,
@@ -1269,14 +1316,29 @@ def _view(ax, xlim, ylim):
 def _restore_views(fig):
     """Give every plot whose limits the layout set the plotting code's limits and autoscale settings
     back, before the layout's current views are set again."""
-    # Setting limits turns autoscaling off, so the script's autoscale setting is put back after
-    # them.
+    # The limits before this apply's crops are noted again by _view.
+    fig.__dict__["_panelist_uncropped"] = {}
     for ax, xlim, ylim, auto_x, auto_y in fig.__dict__.get("_panelist_views", {}).values():
-        ax.set_xlim(xlim)
-        ax.set_ylim(ylim)
-        # Autoscale last, since setting limits turned it off.
-        ax.set_autoscalex_on(auto_x)
-        ax.set_autoscaley_on(auto_y)
+        # An axis whose scale the layout has changed is left alone: _restore_scales has given its
+        # limits back already, and the layout's scale may have moved them since (the script's
+        # linear limits would be wrong on a log axis; what was kept for it here may be that
+        # scale's limits). Autoscale last, since setting limits turned it off.
+        if not _rescaled(fig, ax, "x"):
+            ax.set_xlim(xlim)
+            ax.set_autoscalex_on(auto_x)
+        if not _rescaled(fig, ax, "y"):
+            ax.set_ylim(ylim)
+            ax.set_autoscaley_on(auto_y)
+
+
+def _rescaled(fig, ax, name):
+    """Whether the layout has changed the scale of this plot's `name` axis ("x" or "y"), or of a
+    plot sharing that axis with it (they share the scale and the limits): _scale kept the script's
+    scale and limits for it, and _restore_scales gives them back."""
+    return (
+        _kept_shared(fig.__dict__.get("_panelist_scales", {}), getattr(ax, name + "axis"))
+        is not None
+    )
 
 
 _CONTENT = {
@@ -1571,13 +1633,18 @@ def _series(fig, ax, per):
             continue
         # The line and the legend keys standing for it get the same settings, so the legend matches.
         for obj in [line, *keys.get(line.get_label(), [])]:
-            # A colour colours the line and its markers alike.
+            # A colour colours the line and its markers alike (lines and line keys have markers).
             if "color" in st:
-                _put(fig, obj, "color", st["color"])
-                # Lines and line keys have markers, which take the colour too.
+                props = ("color",)
                 if hasattr(obj, "set_markerfacecolor"):
-                    _put(fig, obj, "markerfacecolor", st["color"])
-                    _put(fig, obj, "markeredgecolor", st["color"])
+                    props = ("color", "markerfacecolor", "markeredgecolor")
+                # The script's three colours are kept before any of them changes: a marker the
+                # script did not colour reports its line's colour, so read after the line was
+                # coloured it would be kept as the layout's colour and never go back.
+                for prop in props:
+                    _keep(fig, obj, prop)
+                for prop in props:
+                    _put(fig, obj, prop, st["color"])
             # Line style by name, width, marker ('none': no marker) and marker size.
             if "linestyle" in st:
                 _put(fig, obj, "linestyle", _LINESTYLES[st["linestyle"]])
@@ -1590,10 +1657,11 @@ def _series(fig, ax, per):
                 _put(fig, obj, "markersize", st["markersize_pt"])
 
 
-def _put(fig, obj, prop, value):
-    """Set obj's `prop` (set_<prop>), remembering the plotting code's value the first time
-    (_restore_look)."""
-    # The first time this property of this object changes, keep the plotting code's value (a copy,
+def _keep(fig, obj, prop):
+    """Remember the plotting code's value of obj's `prop` (get_<prop>), the first time only, for
+    _restore_look. _put does this itself; call it first for a property whose reported value follows
+    another property that is about to change (a marker's colour follows its line's)."""
+    # The first time this property of this object is kept, store the plotting code's value (a copy,
     # for arrays).
     seen = fig.__dict__.setdefault("_panelist_look", {})
     if (id(obj), prop) not in seen:
@@ -1607,7 +1675,13 @@ def _put(fig, obj, prop, value):
                 obj._unscaled_dash_pattern
             )  # the whole dash pattern: get_linestyle says "--" for any of them
         seen[(id(obj), prop)] = (obj, prop, v.copy() if hasattr(v, "copy") else v)
-    # Then set the layout's value.
+
+
+def _put(fig, obj, prop, value):
+    """Set obj's `prop` (set_<prop>), remembering the plotting code's value the first time
+    (_restore_look)."""
+    # Keep the plotting code's value, then set the layout's.
+    _keep(fig, obj, prop)
     getattr(obj, "set_" + prop)(value)
 
 
@@ -1662,16 +1736,23 @@ def _tick(fig, axis, which, key, value):
             key,
             kw[key] if key in kw else _tick_default(axis, which, key),
         )
-    # Then set it for the axis's ticks, present and future.
+    # Then set it for the axis's ticks, present and future, and note it as changed: only a changed
+    # setting needs giving back (_restore_look).
+    fig.__dict__.setdefault("_panelist_ticks_changed", set()).add((id(axis), which, key))
     axis.set_tick_params(which=which, **{key: value})
 
 
 def _restore_look(fig):
     """Give back every tick setting and artist property the look and series settings changed, so a
     removed look setting shows the plotting code's value again."""
-    # Tick settings first, then the properties set through _put.
-    for axis, which, key, v in fig.__dict__.get("_panelist_tick_look", {}).values():
-        axis.set_tick_params(which=which, **{key: v})
+    # Tick settings first, then the properties set through _put. Only the tick settings changed
+    # since they were last given back: the others still hold the plotting code's value, and giving
+    # one back goes through every tick of its axis. The note is emptied once all are back.
+    changed = fig.__dict__.get("_panelist_ticks_changed", set())
+    for name, (axis, which, key, v) in fig.__dict__.get("_panelist_tick_look", {}).items():
+        if name in changed:
+            axis.set_tick_params(which=which, **{key: v})
+    changed.clear()
     for obj, prop, v in fig.__dict__.get("_panelist_look", {}).values():
         getattr(obj, "set_" + prop)(v)
 
@@ -1679,10 +1760,36 @@ def _restore_look(fig):
 def _remember_tickers(fig, axis):
     """The plotting code's locators and formatter of an axis, kept once (ticks and scales change
     them)."""
-    fig.__dict__.setdefault("_panelist_tickers", {}).setdefault(
-        id(axis),
-        (axis, axis.get_major_locator(), axis.get_major_formatter(), axis.get_minor_locator()),
-    )
+    # Plots sharing an axis share its locators and formatter: they are kept once for all of them,
+    # or the second plot would keep what the layout set through the first as the script's own.
+    seen = fig.__dict__.setdefault("_panelist_tickers", {})
+    if _kept_shared(seen, axis) is None:
+        seen[id(axis)] = (
+            axis,
+            axis.get_major_locator(),
+            axis.get_major_formatter(),
+            axis.get_minor_locator(),
+        )
+
+
+def _sharing(axis):
+    """This axis and the same axis of every plot that shares it (sharex, sharey, twins): they have
+    one scale, one pair of limits, one set of locators and one formatter."""
+    # The plots sharing this axis, itself included, each with its axis of that name. matplotlib
+    # lists them for x and y; a 3D plot's z axis stands alone here.
+    shared = getattr(axis.axes, f"get_shared_{axis.axis_name}_axes", None)
+    plots = shared().get_siblings(axis.axes) if shared is not None else [axis.axes]
+    return [getattr(a, axis.axis_name + "axis") for a in plots]
+
+
+def _kept_shared(seen, axis):
+    """What `seen` (a memory keyed by id(axis)) holds for this axis or for one sharing it; None when
+    it holds nothing for any of them."""
+    # The first of the sharing axes that was kept.
+    for other in _sharing(axis):
+        if id(other) in seen:
+            return seen[id(other)]
+    return None
 
 
 def _scale(fig, ax, name, scale):
@@ -1696,7 +1803,11 @@ def _scale(fig, ax, name, scale):
     # Keep the locators and formatter, which a new scale replaces.
     _remember_tickers(fig, axis)
     seen = fig.__dict__.setdefault("_panelist_scales", {})
-    if id(axis) not in seen:  # the scale object itself: it carries symlog's linthresh, log's base
+    # Kept once for all plots sharing the axis (they have one scale): the second plot would keep
+    # the scale the layout set through the first as the script's own. The scale object itself is
+    # kept: it carries symlog's linthresh, log's base.
+    if _kept_shared(seen, axis) is None:
+        _undo_crop(fig, ax, name)
         own = getattr(axis, "_scale", None) or axis.get_scale()
         seen[id(axis)] = (
             ax,
@@ -1708,6 +1819,20 @@ def _scale(fig, ax, name, scale):
     # Change the scale only when it differs, so an unchanged layout resets nothing.
     if axis.get_scale() != scale:
         getattr(ax, f"set_{name}scale")(scale)
+
+
+def _undo_crop(fig, ax, name):
+    """Give a plot axis the script's limits and autoscale setting back when it still carries a crop
+    of an earlier apply. Views are given back after the scales, so _scale calls this before it
+    keeps the axis's limits as the script's; from then on _restore_scales gives them back."""
+    # What _view kept for this plot, and where in it this axis's limits are (a z axis has no views).
+    kept = fig.__dict__.get("_panelist_views", {}).get(id(ax))
+    at = {"x": 1, "y": 2}.get(name)
+    if kept is None or at is None:
+        return
+    # Limits first, then autoscale: setting limits turns it off.
+    getattr(ax, f"set_{name}lim")(kept[at])
+    getattr(ax, f"set_autoscale{name}_on")(kept[at + 2])
 
 
 def _restore_scales(fig):
@@ -1722,14 +1847,53 @@ def _restore_scales(fig):
         axis = getattr(ax, name + "axis")
         if getattr(axis, "_scale", None) is not scale and axis.get_scale() != scale:
             getattr(ax, f"set_{name}scale")(scale)
-        if id(axis) in tickers:  # set_*scale put the scale's defaults in: the script's back
-            _, major, formatter, minor = tickers[id(axis)]
+        kept = _kept_shared(tickers, axis)
+        if kept is not None:  # set_*scale put the scale's defaults in: the script's back
+            _, major, formatter, minor = kept
             axis.set_major_locator(major)
             axis.set_major_formatter(formatter)
             axis.set_minor_locator(minor)
         # Last, the limits and autoscale setting the script had.
         getattr(ax, f"set_{name}lim")(lim)
         getattr(ax, f"set_autoscale{name}_on")(auto)
+
+
+def _tick_overflow(step, low, high):
+    """How many ticks a tick every `step` asks for between two limits, when that is more than
+    matplotlib allows on one axis (Locator.MAXTICKS, 1000); None when the step fits. The one rule
+    for the locator below and for the editor's edit service, which refuses such a step."""
+    # Limits that are not finite numbers count as fitting: matplotlib deals with them.
+    count = abs(high - low) / step
+    return count if matplotlib.ticker.Locator.MAXTICKS < count < float("inf") else None
+
+
+class _Every(matplotlib.ticker.MultipleLocator):
+    """A tick every `step`, as matplotlib's MultipleLocator, unless that is more ticks than
+    matplotlib allows on one axis: then automatic ticks, with a warning.
+
+    MultipleLocator only logs past that limit and goes on making the ticks. A step far too small
+    for the axis (0.5 on an axis that runs to a million) then draws for minutes and can use up the
+    memory: in the editor, a figure that never appears.
+    """
+
+    def __init__(self, step):
+        """A tick every `step` data units."""
+        super().__init__(step)
+        self._step = step  # kept here: MultipleLocator has no public way to read it back
+
+    def tick_values(self, vmin, vmax):
+        """The ticks between `vmin` and `vmax`: every step, or automatic ones (and a warning) when
+        the step asks for too many."""
+        count = _tick_overflow(self._step, vmin, vmax)
+        if count is None:
+            return super().tick_values(vmin, vmax)
+        warnings.warn(
+            f"layout ticks: a tick every {self._step:g} would be {count:,.0f} ticks between "
+            f"{vmin:g} and {vmax:g}; automatic ticks are drawn instead"
+        )
+        # About ten ticks at round numbers, as matplotlib places them by default.
+        auto = matplotlib.ticker.MaxNLocator(nbins=9, steps=[1, 2, 2.5, 5, 10])
+        return auto.tick_values(vmin, vmax)
 
 
 def _ticks(fig, ax, name, spec):
@@ -1746,7 +1910,7 @@ def _ticks(fig, ax, name, spec):
     if "at" in spec:
         axis.set_major_locator(T.FixedLocator(spec["at"]))
     elif "step" in spec:
-        axis.set_major_locator(T.MultipleLocator(spec["step"]))
+        axis.set_major_locator(_Every(spec["step"]))
     elif "max_n" in spec:  # at most N ticks: N - 1 intervals
         axis.set_major_locator(T.MaxNLocator(nbins=spec["max_n"] - 1))
     # How tick labels are written: a format, or decimals alone.
@@ -1798,11 +1962,7 @@ def _plots(fig, exclude=()):
     # Every Axes (also in subfigures) except colorbars, which matplotlib marks with `_colorbar`, and
     # the excluded ones.
     ex = {id(a) for a in exclude}
-    return [
-        a
-        for a in fig.findobj(matplotlib.axes.Axes)
-        if not hasattr(a, "_colorbar") and id(a) not in ex
-    ]
+    return [a for a in _axes_in(fig) if not hasattr(a, "_colorbar") and id(a) not in ex]
 
 
 def _axes_look(fig, ax, s):
@@ -1888,6 +2048,10 @@ def _look_shown(fig, ax, show):
     # the offset text.
     if "tick_labels" in show:
         for axis in (ax.xaxis, ax.yaxis):
+            # The offset text's visibility is kept before the tick settings change: matplotlib
+            # shows or hides it itself whenever the labels of a side are switched, so kept after
+            # them it would be remembered as hidden and stay hidden when the labels come back.
+            _keep(fig, axis.get_offset_text(), "visible")
             for which in ("major", "minor"):
                 _tick(fig, axis, which, "label1On", show["tick_labels"])
                 # Hiding also hides the second side's labels; showing leaves that side as the script
@@ -2003,6 +2167,12 @@ def _paint(fig, a, new):
             if isinstance(a, matplotlib.lines.Line2D)
             else ("facecolor", "edgecolor")
         )
+        # All of them are kept before one changes: a marker the script did not colour reports its
+        # line's colour, so read after the line was recoloured it would be taken for the series
+        # that owns the new colour (a palette of the script's own colours in another order) and
+        # painted a second time. _orig then reads what was kept.
+        for prop in props:
+            _keep(fig, a, prop)
         for prop in props:
             c = swap(_orig(fig, a, prop))
             if c is not None:
@@ -2027,7 +2197,7 @@ def _recolor(fig, colors, axes, exclude=()):
     legends = []
     if axes is None:
         axes = _plots(fig, exclude)
-        legends = [leg for f in fig.findobj(matplotlib.figure.FigureBase) for leg in f.legends]
+        legends = [leg for f in _figures_in(fig) for leg in f.legends]
     # The n-th series colour takes the n-th palette colour; a short palette repeats.
     keys = _series_keys(fig, axes)
     if len(keys) > len(colors):
